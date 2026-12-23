@@ -739,6 +739,7 @@ function pedirEnvio() {
   if (!actual) { actual = nuevoPendiente(); p.unshift(actual); }
   actual.finalizada = new Date().toISOString();
   copiar(actual.nombre);
+  $('reunion').value = '';
   localStorage.setItem('finalizada', Date.now());
   guardarPendientes(p);
 }
