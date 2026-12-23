@@ -481,10 +481,12 @@ function estado(f) {
 const textoEstado = f => estado(f)[0];
 
 const marcas = () => { try { return JSON.parse(localStorage.getItem('pruebas') || '{}'); } catch (e) { return {}; } };
-const esPrueba = f => { const m = marcas()[f.id]; return m === undefined ? /\b(prueba|test|ficticio)/i.test(f.nombre) : m; };
+const esPrueba = f => { const m = marcas()[f.id]; return m === undefined ? /\b(prueba|test|ficticio)/i.test(f.nombre + ' ' + titulo(f)) : m; };
 
 function titulo(f) {
-  if (nombres()[f.id]) return nombres()[f.id];
+  const propio = nombres()[f.id];
+  if (typeof propio === 'string') return propio;
+  if (propio && propio.de === f.nombre) return propio.n;      // si en el computador se renombró, manda el nombre nuevo
   const limpio = f.nombre.replace(/^\d{4}-\d{2}-\d{2}([ _T]+\d{2}[.:h-]?\d{2})?[ _-]*/, '').trim();
   const generico = !limpio || /^(reuni[oó]n|grabaci[oó]n|audio|nueva grabaci[oó]n)( \d+)?$/i.test(limpio);
   const tema = f.info && f.info.temas && f.info.temas[0];
@@ -499,8 +501,21 @@ function fechaDe(f, largo) {
 const proyecto = f => (f.info && f.info.proyecto) || f.proyectoNotion || '';
 const sinAcentos = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+const copias = new Map();   // id que se muestra -> cuántas fichas iguales hay
+
+function sinRepetidas(todas) {
+  const peso = f => ['importada', 'transcrita', 'apuntes', 'notion'].indexOf(f.etapa) * 4 + (f.apuntes ? 2 : 0) + (f.remoto ? 0 : 1);
+  const grupos = new Map();
+  for (const f of todas) {
+    const clave = `${comparable(titulo(f))}|${String(f.inicio).slice(0, 16)}|${Math.round(f.duracion_s || 0)}`;
+    grupos.set(clave, (grupos.get(clave) || []).concat(f));
+  }
+  copias.clear();
+  return Array.from(grupos.values(), g => { const mejor = g.reduce((a, b) => (peso(b) > peso(a) ? b : a)); copias.set(mejor.id, g.length); return mejor; });
+}
+
 async function pintarLista() {
-  const todas = (await fichas()).filter(f => f.estado !== 'grabando').concat(remotos()).sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)));
+  const todas = sinRepetidas((await fichas()).filter(f => f.estado !== 'grabando').concat(remotos())).sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)));
   const buscado = sinAcentos($('buscar').value).split(/\s+/).filter(Boolean);
   const filtro = $('filtro').value;
   const cumple = f => !filtro || (filtro === 'pendientes' ? estado(f)[0] === 'Pendiente de envío' : filtro === 'apuntes' ? !!f.apuntes
@@ -514,7 +529,7 @@ async function pintarLista() {
   });
   const ul = $('lista');
   ul.textContent = '';
-  const esperando = !filtro || filtro === 'pendientes' || filtro === 'iphone' ? pendientes().filter(p => buscado.every(x => sinAcentos(p.nombre).includes(x))) : [];
+  const esperando = !filtro || filtro === 'pendientes' || filtro === 'iphone' ? pendientes().filter(p => buscado.every(x => sinAcentos(p.nombre).includes(x)) && !($('sin-pruebas').checked && /\b(prueba|test|ficticio)/i.test(p.nombre))) : [];
   for (const p of esperando) {
     const li = ul.appendChild(document.createElement('li')), b = li.appendChild(document.createElement('button'));
     b.appendChild(document.createElement('strong')).textContent = p.nombre;
@@ -534,6 +549,7 @@ async function pintarLista() {
     chip(...estado(f));
     if (proyecto(f)) chip(proyecto(f), 'proyecto');
     if (esPrueba(f)) chip('Prueba', 'prueba');
+    if (copias.get(f.id) > 1) chip(`${copias.get(f.id)} copias`);
     b.onclick = () => abrir(f.id);
     li.append(b); ul.append(li);
   }
@@ -584,6 +600,7 @@ async function pintarDetalle() {
   datos.push(f.aparato === 'windows' ? 'Grabada en el computador' : f.remoto ? 'Enviada desde el iPhone' : mb(f.bytes));
   if (proyecto(f)) datos.push('Proyecto: ' + proyecto(f));
   if (f.interrumpida) datos.push('Tuvo una interrupción');
+  if (copias.get(f.id) > 1) datos.push(`Hay ${copias.get(f.id)} copias con el mismo nombre, hora y duración. Ninguna se borró.`);
   $('d-datos').style.whiteSpace = 'pre-line';
   $('d-datos').textContent = datos.join('\n');
   pintarPasos(f);
@@ -593,6 +610,9 @@ async function pintarDetalle() {
   $('subir').disabled = subiendo.has(f.id);
   mostrar('d-msg', f.fallo ? `Falló ${FALLO[f.fallo]}. Ábrela en el computador y reinténtalo; el audio se conserva.` : errores.get(f.id));
   $('d-apuntes').hidden = !f.apuntes;
+  const dicho = (f.info && f.info.transcripcion) || '';
+  $('d-trans').hidden = !dicho;
+  $('d-trans-texto').textContent = dicho;
   pintarDocumento($('d-texto'), lineasDe(f.apuntes || ''), false);
   const enlace = /^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(f.enlace || '') ? f.enlace : '';
   $('d-enlace').hidden = !enlace;
@@ -612,7 +632,7 @@ async function renombrarAbierta() {
   if (abierta[0] === 'r') {
     const remota = await fichaAbierta();
     const n = limpiar(prompt('Nombre en este teléfono (en el computador se cambia en su Historial)', titulo(remota)) || '');
-    if (n) { const todos = nombres(); todos[abierta] = n.slice(0, 100); localStorage.setItem('nombres', JSON.stringify(todos)); pintarDetalle(); }
+    if (n) { const todos = nombres(); todos[abierta] = { n: n.slice(0, 100), de: remota.nombre }; localStorage.setItem('nombres', JSON.stringify(todos)); pintarDetalle(); }
     return;
   }
   const f = await leer('grab', abierta);
@@ -778,7 +798,7 @@ function pintarPendientes() {
     nodo('strong', p.nombre);
     nodo('span', p.finalizada ? 'Pendiente de envío' : 'Inicio solicitado').className = 'chip espera';
     nodo('p', p.finalizada
-      ? 'En Notas de Voz: ··· › Compartir › Enviar Reunión, pega el nombre y vuelve aquí.'
+      ? 'En Notas de Voz: ··· › Compartir › Enviar Reunión. Si el nombre no aparece escrito, pégalo. Luego vuelve aquí.'
       : `Pediste iniciar a las ${new Date(p.pedida).toLocaleTimeString('es-CL', { timeStyle: 'short' }).replace(/\.$/, '')}. Comprueba en Notas de Voz que esté grabando.`);
     for (const x of libres(p).slice(0, 2)) {
       nodo('p', `Llegó a Drive «${x.nombre}». ¿Es esta reunión?`);
@@ -810,7 +830,11 @@ function trasFinalizar() {
   return true;
 }
 
+const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
 async function arrancar() {
+  document.querySelectorAll('.solo-iphone').forEach(e => { e.hidden = !esIOS; });
+  $('no-iphone').hidden = esIOS;
   db = await abrirDB();
   document.querySelectorAll('nav button').forEach(b => { b.onclick = () => ver(b.dataset.v); });
   $('boton').onclick = () => (g ? detener() : iniciar());

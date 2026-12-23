@@ -87,3 +87,5 @@ ol { padding-left: 22px; line-height: 1.7; }
 .chip.falla { background: #fdecea; color: var(--rojo); }
 .pasos li { border-top-width: 6px; }
 #filtro { margin: 8px 0; }
+.transcripcion { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .92rem; max-height: 60vh; overflow-y: auto; }
+@media (min-width: 800px) { main { max-width: 720px; } }
