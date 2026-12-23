@@ -549,6 +549,7 @@ async function pintarLista() {
     chip(...estado(f));
     if (proyecto(f)) chip(proyecto(f), 'proyecto');
     if (esPrueba(f)) chip('Prueba', 'prueba');
+    if (sospechoso(f)) chip('Revisa el audio', 'falla');
     if (copias.get(f.id) > 1) chip(`${copias.get(f.id)} copias`);
     b.onclick = () => abrir(f.id);
     li.append(b); ul.append(li);
@@ -600,6 +601,7 @@ async function pintarDetalle() {
   datos.push(f.aparato === 'windows' ? 'Grabada en el computador' : f.remoto ? 'Enviada desde el iPhone' : mb(f.bytes));
   if (proyecto(f)) datos.push('Proyecto: ' + proyecto(f));
   if (f.interrumpida) datos.push('Tuvo una interrupción');
+  if (sospechoso(f)) datos.push(`Revisa el audio: dura ${Minuta.duracion(f.duracion_s)} y entre «Iniciar» y «Finalizar» pasaron ${Minuta.duracion(esperados()[f.id])}. Si es otra grabación, envía la correcta desde Notas de Voz.`);
   if (copias.get(f.id) > 1) datos.push(`Hay ${copias.get(f.id)} copias con el mismo nombre, hora y duración. Ninguna se borró.`);
   $('d-datos').style.whiteSpace = 'pre-line';
   $('d-datos').textContent = datos.join('\n');
@@ -792,7 +794,7 @@ function nuevoPendiente() {
 
 function pedirInicio() {
   const p = pendientes(), ultimo = p[0];
-  if (!ultimo || ultimo.finalizada || Date.now() - new Date(ultimo.pedida) > 60000) p.unshift(nuevoPendiente());   // un doble toque no duplica
+  if (!ultimo || ultimo.finalizada || Date.now() - new Date(ultimo.pedida) > 60000) p.unshift(Object.assign(nuevoPendiente(), { desdeApp: true }));   // un doble toque no duplica
   $('reunion').value = '';
   guardarPendientes(p);
 }
@@ -819,9 +821,21 @@ const libres = p => {
 };
 
 function enlazar(p, archivo, ponerNombre) {
+  const segundos = (new Date(p.finalizada) - new Date(p.pedida)) / 1000;
+  if (p.desdeApp && segundos > 0 && segundos < 21600) {
+    const e = esperados(); e['r' + archivo.md5] = Math.round(segundos);
+    localStorage.setItem('esperados', JSON.stringify(e));
+  }
   localStorage.setItem('enlazados', JSON.stringify(lista_('enlazados').concat(archivo.md5).slice(-200)));
   if (ponerNombre) { const n = nombres(); n['r' + archivo.md5] = p.nombre; localStorage.setItem('nombres', JSON.stringify(n)); }
   guardarPendientes(pendientes().filter(x => x.id !== p.id));
+}
+
+/* Aviso, no certeza: un audio más largo que la reunión, o mucho más corto, puede ser otra grabación. */
+const esperados = () => { try { return JSON.parse(localStorage.getItem('esperados') || '{}'); } catch (e) { return {}; } };
+function sospechoso(f) {
+  const s = esperados()[f.id], d = f.duracion_s;
+  return !!s && !!d && (d > s + 90 || d < s * 0.5 - 60);
 }
 
 /* Solo se da por recibido sin preguntar si el archivo de Drive lleva el nombre de la reunión. */
@@ -842,7 +856,7 @@ function pintarPendientes() {
     nodo('strong', p.nombre);
     nodo('span', p.finalizada ? 'Pendiente de envío' : 'Inicio solicitado').className = 'chip espera';
     nodo('p', p.finalizada
-      ? 'En Notas de Voz: ··· › Compartir › Enviar Reunión. Si el nombre no aparece escrito, pégalo. Luego vuelve aquí.'
+      ? 'En Notas de Voz: ··· › Compartir › Enviar Reunión. El nombre ya viene escrito: toca OK y vuelve aquí.'
       : `Pediste iniciar a las ${new Date(p.pedida).toLocaleTimeString('es-CL', { timeStyle: 'short' }).replace(/\.$/, '')}. Comprueba en Notas de Voz que esté grabando.`);
     for (const x of libres(p).slice(0, 2)) {
       nodo('p', `Llegó a Drive «${x.nombre}». ¿Es esta reunión?`);
