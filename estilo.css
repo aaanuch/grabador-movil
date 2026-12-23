@@ -74,3 +74,16 @@ ol { padding-left: 22px; line-height: 1.7; }
 .documento th { background: #eff4ff; }
 .documento [contenteditable] { outline: 1px dashed #9db8f5; border-radius: 4px; }
 .quitar { border: none; background: none; color: var(--rojo); font-size: 1rem; min-width: 34px; min-height: 30px; float: right; }
+#reunion { margin: 0 0 12px; min-height: 52px; }
+.pendiente { border-left: 5px solid var(--ambar); }
+.pendiente strong { display: block; overflow-wrap: anywhere; }
+.pendiente p { margin: 6px 0; font-size: .9rem; }
+.pendiente .fila { margin-bottom: 0; }
+.pendiente button.boton { width: auto; margin: 0; text-align: center; border-radius: 10px; min-height: 44px; }
+.pendiente button.primario { background: var(--azul); color: #fff; }
+.chip.ok { background: #e7f6ec; color: var(--verde); padding: 3px 10px; border-radius: 999px; }
+.chip.marcha { background: #eff4ff; color: #1d4ed8; }
+.chip.espera { background: #fef3e2; color: var(--ambar); }
+.chip.falla { background: #fdecea; color: var(--rojo); }
+.pasos li { border-top-width: 6px; }
+#filtro { margin: 8px 0; }

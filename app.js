@@ -4,7 +4,7 @@
 
 const TROZO = 2 * 1024 * 1024;           // múltiplo de 256 KiB, como exige Drive
 const $ = id => document.getElementById(id);
-const ETAPAS = { importada: 'Recibida en el computador', transcrita: 'Transcrita', apuntes: 'Apuntes listos', notion: 'Guardada en Notion' };
+const ETAPAS = { importada: 'Recibida en Drive', transcrita: 'Transcrita', apuntes: 'Apuntes listos', notion: 'Guardada en Notion' };
 const ajustes = {
   get url() { return localStorage.getItem('url') || ''; },
   get clave() { return localStorage.getItem('clave') || ''; },
@@ -246,6 +246,7 @@ setInterval(() => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { interrumpir('Saliste de la app o se bloqueó la pantalla.'); return; }
+  if (!db) return;                     // la app todavía está abriendo
   if (g) { despierta(true); return; }
   reintentar();
   if (!trasFinalizar() && ajustes.url && navigator.onLine) consultarEstados().then(refrescar, () => {});   // al volver de Notas de Voz
@@ -433,12 +434,13 @@ async function consultarEstados() {
   const r = await pedir('estados', {});
   const mapa = r.reuniones || {};
   const locales = await fichas();
+  llegados = r.archivos || [];
   const porArchivo = {};
   Object.keys(mapa).forEach(k => { if (mapa[k].archivo) porArchivo[mapa[k].archivo] = k; });
   const vistas = new Set(locales.map(f => f.sha256));
   const ficha = (id, s, extra) => Object.assign({ id, remoto: true, nombre: s.nombre || '', inicio: s.inicio || '', estado: 'subida',
     etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', drive: enlaceDrive(s.drive), aparato: s.aparato || 'iphone',
-    respaldada: s.respaldada !== false, aprox: !!s.inicio_aprox, duracion_s: s.duracion_s || 0, info: info(s) }, extra);
+    respaldada: s.respaldada !== false, proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, aprox: !!s.inicio_aprox, duracion_s: s.duracion_s || 0, info: info(s) }, extra);
   const fuera = (r.archivos || []).filter(x => !locales.some(f => f.md5 === x.md5)).map(x => {
     const clave = porArchivo[x.nombre], s = mapa[clave] || {};
     if (clave) vistas.add(clave);
@@ -454,24 +456,35 @@ async function consultarEstados() {
   for (const f of locales) {
     const s = mapa[f.sha256];
     if (!s) continue;
-    Object.assign(f, { proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
+    Object.assign(f, { proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
     await escribir('grab', f);
   }
+  conciliar();
+  pintarPendientes();
 }
 
 /* ---------- historial y detalle ---------- */
-function textoEstado(f) {
-  if (subiendo.has(f.id)) return `Subiendo ${subiendo.get(f.id)} %`;
-  if (f.etapa) return ETAPAS[f.etapa] || f.etapa;
-  if (f.estado === 'subida') return 'Subida a Drive';
-  if (errores.has(f.id)) return 'Sin subir (error)';
-  return f.estado === 'grabando' ? 'Grabando' : 'Guardada en el teléfono';
+const PROCESO = { transcribir: 'Transcribiendo', analizar: 'Analizando', notion: 'Guardando en Notion' };
+const FALLO = { transcribir: 'la transcripción', analizar: 'el análisis', notion: 'el guardado en Notion' };
+const enMarcha = f => (f.proceso && Date.now() / 1000 - (f.desde || 0) < 21600 ? PROCESO[f.proceso] : '');
+
+function estado(f) {
+  if (subiendo.has(f.id)) return [`Subiendo ${subiendo.get(f.id)} %`, 'marcha'];
+  if (f.fallo) return ['Acción requerida', 'falla'];
+  if (enMarcha(f)) return [enMarcha(f), 'marcha'];
+  if (errores.has(f.id)) return ['Error al subir', 'falla'];
+  if (f.aparato === 'windows' && f.respaldada === false && (!f.etapa || f.etapa === 'importada')) return ['En el computador', 'espera'];
+  if (f.etapa) return [ETAPAS[f.etapa] || f.etapa, f.etapa === 'apuntes' || f.etapa === 'notion' ? 'ok' : 'marcha'];
+  if (f.estado === 'subida') return ['Recibida en Drive', 'ok'];
+  return f.estado === 'grabando' ? ['Grabando', 'falla'] : ['Pendiente de envío', 'espera'];
 }
+const textoEstado = f => estado(f)[0];
 
 const marcas = () => { try { return JSON.parse(localStorage.getItem('pruebas') || '{}'); } catch (e) { return {}; } };
 const esPrueba = f => { const m = marcas()[f.id]; return m === undefined ? /\b(prueba|test|ficticio)/i.test(f.nombre) : m; };
 
 function titulo(f) {
+  if (nombres()[f.id]) return nombres()[f.id];
   const limpio = f.nombre.replace(/^\d{4}-\d{2}-\d{2}([ _T]+\d{2}[.:h-]?\d{2})?[ _-]*/, '').trim();
   const generico = !limpio || /^(reuni[oó]n|grabaci[oó]n|audio|nueva grabaci[oó]n)( \d+)?$/i.test(limpio);
   const tema = f.info && f.info.temas && f.info.temas[0];
@@ -489,7 +502,11 @@ const sinAcentos = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '
 async function pintarLista() {
   const todas = (await fichas()).filter(f => f.estado !== 'grabando').concat(remotos()).sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)));
   const buscado = sinAcentos($('buscar').value).split(/\s+/).filter(Boolean);
+  const filtro = $('filtro').value;
+  const cumple = f => !filtro || (filtro === 'pendientes' ? estado(f)[0] === 'Pendiente de envío' : filtro === 'apuntes' ? !!f.apuntes
+    : filtro === 'notion' ? f.etapa === 'notion' : filtro === 'error' ? estado(f)[1] === 'falla' : (f.aparato || 'iphone') === filtro);
   const lista = todas.filter(f => {
+    if (!cumple(f)) return false;
     if ($('sin-pruebas').checked && esPrueba(f)) return false;
     const d = new Date(f.inicio), corta = isNaN(d) ? '' : `${dos(d.getDate())}-${dos(d.getMonth() + 1)}-${d.getFullYear()}`;
     const donde = sinAcentos([titulo(f), f.nombre, proyecto(f), fechaDe(f, true), corta].join(' '));
@@ -497,7 +514,15 @@ async function pintarLista() {
   });
   const ul = $('lista');
   ul.textContent = '';
-  if (!lista.length) { const li = document.createElement('li'); li.className = 'suave'; li.textContent = todas.length ? 'Ninguna reunión coincide.' : 'Aún no hay grabaciones.'; ul.append(li); }
+  const esperando = !filtro || filtro === 'pendientes' || filtro === 'iphone' ? pendientes().filter(p => buscado.every(x => sinAcentos(p.nombre).includes(x))) : [];
+  for (const p of esperando) {
+    const li = ul.appendChild(document.createElement('li')), b = li.appendChild(document.createElement('button'));
+    b.appendChild(document.createElement('strong')).textContent = p.nombre;
+    const c = b.appendChild(document.createElement('span'));
+    c.className = 'chip espera'; c.textContent = p.finalizada ? 'Pendiente de envío' : 'Inicio solicitado';
+    b.onclick = () => ver('grabar');
+  }
+  if (!lista.length && !esperando.length) { const li = document.createElement('li'); li.className = 'suave'; li.textContent = todas.length ? 'Ninguna reunión coincide.' : 'Aún no hay grabaciones.'; ul.append(li); }
   for (const f of lista) {
     const li = document.createElement('li'), b = document.createElement('button');
     const n = document.createElement('strong'), d = document.createElement('span');
@@ -506,7 +531,7 @@ async function pintarLista() {
     d.textContent = [fechaDe(f), f.duracion_s ? Minuta.duracion(f.duracion_s) : '', f.aparato === 'windows' ? 'Windows' : 'iPhone'].filter(Boolean).join(' · ');
     b.append(n, d, document.createElement('br'));
     const chip = (texto, clase) => { const c = document.createElement('span'); c.className = 'chip ' + (clase || ''); c.textContent = texto; b.append(c); };
-    chip(textoEstado(f));
+    chip(...estado(f));
     if (proyecto(f)) chip(proyecto(f), 'proyecto');
     if (esPrueba(f)) chip('Prueba', 'prueba');
     b.onclick = () => abrir(f.id);
@@ -545,7 +570,8 @@ async function abrir(id) {
 async function pintarDetalle() {
   const f = abierta[0] === 'r' ? remotos().find(x => x.id === abierta) : await leer('grab', abierta);
   if (!f) return;
-  $('d-audio').hidden = $('d-acciones').hidden = !!f.remoto;
+  $('d-audio').hidden = !!f.remoto;
+  $('compartir').hidden = $('borrar').hidden = !!f.remoto;
   $('d-minuta').hidden = !(f.apuntes || (f.info && f.info.transcripcion));
   $('d-drive').hidden = !f.drive;
   if (f.drive) $('d-drive').href = f.drive;
@@ -561,11 +587,11 @@ async function pintarDetalle() {
   $('d-datos').style.whiteSpace = 'pre-line';
   $('d-datos').textContent = datos.join('\n');
   pintarPasos(f);
-  mostrar('d-estado', subiendo.has(f.id) || errores.has(f.id) ? textoEstado(f) : '');
+  mostrar('d-estado', subiendo.has(f.id) || errores.has(f.id) || enMarcha(f) ? textoEstado(f) : '');
   $('d-prueba').textContent = esPrueba(f) ? 'No es una prueba' : 'Marcar como prueba';
-  $('subir').hidden = f.estado === 'subida';
+  $('subir').hidden = !!f.remoto || f.estado === 'subida';
   $('subir').disabled = subiendo.has(f.id);
-  mostrar('d-msg', errores.get(f.id));
+  mostrar('d-msg', f.fallo ? `Falló ${FALLO[f.fallo]}. Ábrela en el computador y reinténtalo; el audio se conserva.` : errores.get(f.id));
   $('d-apuntes').hidden = !f.apuntes;
   pintarDocumento($('d-texto'), lineasDe(f.apuntes || ''), false);
   const enlace = /^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(f.enlace || '') ? f.enlace : '';
@@ -583,6 +609,12 @@ function saltar(segundos) {
 }
 
 async function renombrarAbierta() {
+  if (abierta[0] === 'r') {
+    const remota = await fichaAbierta();
+    const n = limpiar(prompt('Nombre en este teléfono (en el computador se cambia en su Historial)', titulo(remota)) || '');
+    if (n) { const todos = nombres(); todos[abierta] = n.slice(0, 100); localStorage.setItem('nombres', JSON.stringify(todos)); pintarDetalle(); }
+    return;
+  }
   const f = await leer('grab', abierta);
   const nuevo = limpiar(prompt(f.estado === 'subida' ? 'Nuevo nombre (solo en el teléfono; en el computador cámbialo en su Historial)' : 'Nuevo nombre', f.nombre) || '');
   if (!nuevo) return;
@@ -653,7 +685,7 @@ function ver(v) {
   if (v === 'historial') pintarLista();
   if (v === 'ajustes') diagnostico();
 }
-function refrescar() { if (vista === 'historial') pintarLista(); else if (vista === 'detalle') pintarDetalle(); }
+function refrescar() { if (vista === 'grabar') pintarPendientes(); else if (vista === 'historial') pintarLista(); else if (vista === 'detalle') pintarDetalle(); }
 
 async function diagnostico() {
   const lista = await fichas();
@@ -682,14 +714,98 @@ async function actualizar() {
   reintentar();
 }
 
-/* Al volver de «Finalizar y enviar» se abre Historial y se pregunta a Drive: la app no da nada por enviado. */
+/* ---------- reuniones pendientes: lo que pediste desde aquí y Drive todavía no confirma ---------- */
+const lista_ = clave => { try { return JSON.parse(localStorage.getItem(clave) || '[]'); } catch (e) { return []; } };
+const pendientes = () => lista_('pendientes');
+const guardarPendientes = p => { localStorage.setItem('pendientes', JSON.stringify(p)); pintarPendientes(); refrescar(); };
+const nombres = () => { try { return JSON.parse(localStorage.getItem('nombres') || '{}'); } catch (e) { return {}; } };
+let llegados = [];             // audios que Drive informó en la última consulta
+
+function nuevoPendiente() {
+  const d = new Date();
+  return { id: 'p' + d.getTime(), nombre: limpiar($('reunion').value).slice(0, 100) || `Reunión ${dos(d.getDate())}-${dos(d.getMonth() + 1)} ${dos(d.getHours())}.${dos(d.getMinutes())}`, pedida: d.toISOString() };
+}
+
+function pedirInicio() {
+  const p = pendientes(), ultimo = p[0];
+  if (!ultimo || ultimo.finalizada || Date.now() - new Date(ultimo.pedida) > 60000) p.unshift(nuevoPendiente());   // un doble toque no duplica
+  $('reunion').value = '';
+  guardarPendientes(p);
+}
+
+function pedirEnvio() {
+  const p = pendientes();
+  let actual = p.find(x => !x.finalizada);
+  if (!actual) { actual = nuevoPendiente(); p.unshift(actual); }
+  actual.finalizada = new Date().toISOString();
+  copiar(actual.nombre);
+  localStorage.setItem('finalizada', Date.now());
+  guardarPendientes(p);
+}
+
+function copiar(texto) {
+  if (navigator.clipboard) navigator.clipboard.writeText(texto).catch(() => {});
+}
+
+const comparable = s => sinAcentos(s).replace(/\.\w{2,4}$/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const libres = p => {
+  const usados = new Set(lista_('enlazados'));
+  return llegados.filter(x => !usados.has(x.md5) && new Date(x.fecha) >= new Date(p.pedida) - 120000);
+};
+
+function enlazar(p, archivo, ponerNombre) {
+  localStorage.setItem('enlazados', JSON.stringify(lista_('enlazados').concat(archivo.md5).slice(-200)));
+  if (ponerNombre) { const n = nombres(); n['r' + archivo.md5] = p.nombre; localStorage.setItem('nombres', JSON.stringify(n)); }
+  guardarPendientes(pendientes().filter(x => x.id !== p.id));
+}
+
+/* Solo se da por recibido sin preguntar si el archivo de Drive lleva el nombre de la reunión. */
+function conciliar() {
+  for (const p of pendientes()) {
+    const igual = libres(p).find(x => comparable(x.nombre).includes(comparable(p.nombre)));
+    if (igual) enlazar(p, igual, false);
+  }
+}
+
+function pintarPendientes() {
+  const ul = $('pendientes');
+  ul.textContent = '';
+  for (const p of pendientes()) {
+    const li = ul.appendChild(document.createElement('li'));
+    li.className = 'tarjeta pendiente';
+    const nodo = (etiqueta, texto, padre = li) => { const e = padre.appendChild(document.createElement(etiqueta)); e.textContent = texto; return e; };
+    nodo('strong', p.nombre);
+    nodo('span', p.finalizada ? 'Pendiente de envío' : 'Inicio solicitado').className = 'chip espera';
+    nodo('p', p.finalizada
+      ? 'En Notas de Voz: ··· › Compartir › Enviar Reunión, pega el nombre y vuelve aquí.'
+      : `Pediste iniciar a las ${new Date(p.pedida).toLocaleTimeString('es-CL', { timeStyle: 'short' }).replace(/\.$/, '')}. Comprueba en Notas de Voz que esté grabando.`);
+    for (const x of libres(p).slice(0, 2)) {
+      nodo('p', `Llegó a Drive «${x.nombre}». ¿Es esta reunión?`);
+      const si = nodo('button', 'Sí, es esta'); si.className = 'boton primario';
+      si.onclick = () => enlazar(p, x, true);
+    }
+    const fila = li.appendChild(document.createElement('div'));
+    fila.className = 'fila';
+    const boton = (texto, accion, clase) => { const b = nodo('button', texto, fila); b.className = 'boton ' + (clase || ''); b.onclick = accion; };
+    boton('Copiar nombre', () => copiar(p.nombre));
+    boton('Cambiar', () => {
+      const n = limpiar(prompt('Nombre de la reunión', p.nombre) || '');
+      if (n) guardarPendientes(pendientes().map(x => (x.id === p.id ? Object.assign(x, { nombre: n.slice(0, 100) }) : x)));
+    });
+    boton('Quitar', () => {
+      if (confirm(`¿Quitar el pendiente «${p.nombre}»?\n\nSolo se borra este recordatorio. El audio de Notas de Voz no se toca.`)) guardarPendientes(pendientes().filter(x => x.id !== p.id));
+    }, 'peligro');
+  }
+}
+
+/* Al volver de «Finalizar y enviar» se muestran los pasos y se pregunta a Drive: la app no da nada por enviado. */
 function trasFinalizar() {
   const cuando = Number(localStorage.getItem('finalizada') || 0);
   if (!cuando) return false;
   localStorage.removeItem('finalizada');
-  if (Date.now() - cuando > 3600000 || !ajustes.url) return false;
-  ver('historial');
-  actualizar();
+  if (Date.now() - cuando > 3600000) return false;
+  ver('grabar');
+  if (ajustes.url && navigator.onLine) consultarEstados().then(refrescar, () => {});
   return true;
 }
 
@@ -697,7 +813,10 @@ async function arrancar() {
   db = await abrirDB();
   document.querySelectorAll('nav button').forEach(b => { b.onclick = () => ver(b.dataset.v); });
   $('boton').onclick = () => (g ? detener() : iniciar());
-  $('finalizar-reunion').onclick = () => localStorage.setItem('finalizada', Date.now());
+  $('iniciar-reunion').onclick = pedirInicio;
+  $('finalizar-reunion').onclick = pedirEnvio;
+  $('filtro').onchange = pintarLista;
+  pintarPendientes();
   $('pausa').onclick = () => (g && g.rec.state === 'paused' ? continuar() : pausar());
   $('oscurecer').onclick = () => { $('telon').hidden = false; };
   let toque = 0;

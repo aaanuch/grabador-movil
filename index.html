@@ -21,21 +21,22 @@
   <section id="v-grabar" class="vista">
     <h1>Grabar</h1>
     <p id="sin-conexion" class="aviso" hidden>Falta conectar tu Drive: entra a Ajustes.</p>
+    <input id="reunion" type="text" placeholder="Nombre de la reunión" maxlength="100" autocomplete="off" aria-label="Nombre de la reunión">
     <a id="iniciar-reunion" class="accion rojo" href="shortcuts://run-shortcut?name=Iniciar%20reuni%C3%B3n">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="currentColor"/></svg>
       <span><strong>Iniciar reunión</strong><small>Graba en Notas de Voz, también bloqueado</small></span>
     </a>
     <a id="finalizar-reunion" class="accion azul" href="shortcuts://run-shortcut?name=Finalizar%20reuni%C3%B3n">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>
-      <span><strong>Finalizar y enviar</strong><small>Detiene, eliges la grabación y la envías</small></span>
+      <span><strong>Finalizar y enviar</strong><small>Luego compartes la grabación a Drive</small></span>
     </a>
-    <p class="suave centro">La grabación se controla en Notas de Voz: aquí no se puede saber si está grabando.</p>
+    <ul id="pendientes"></ul>
     <details>
-      <summary>¿No se envió?</summary>
+      <summary>Cómo enviar una grabación</summary>
       <ol>
         <li>En Notas de Voz, toca la grabación › <strong>···</strong> › Compartir.</li>
-        <li>Elige <strong>Enviar reunión</strong>.</li>
-        <li>Vuelve aquí y revisa Historial.</li>
+        <li>Elige <strong>Enviar Reunión</strong> y pega el nombre.</li>
+        <li>Vuelve aquí: se marcará como recibida solo cuando Drive la tenga.</li>
       </ol>
     </details>
   </section>
@@ -47,6 +48,11 @@
       <button id="actualizar" class="boton">Actualizar</button>
     </div>
     <input id="buscar" type="search" placeholder="Buscar por nombre, fecha o proyecto" autocomplete="off" aria-label="Buscar reuniones">
+    <select id="filtro" aria-label="Filtrar reuniones">
+      <option value="">Todas</option><option value="pendientes">Pendientes de envío</option><option value="apuntes">Con apuntes</option>
+      <option value="notion">Guardadas en Notion</option><option value="error">Con error</option>
+      <option value="iphone">Del iPhone</option><option value="windows">Del computador</option>
+    </select>
     <label class="interruptor suave"><input id="sin-pruebas" type="checkbox"> Ocultar pruebas</label>
     <p id="msg-historial" class="suave" hidden></p>
     <ul id="lista"></ul>
