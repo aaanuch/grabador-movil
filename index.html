@@ -15,33 +15,28 @@
 </head>
 <body>
 <main>
+  <p id="aviso" class="aviso" role="alert" hidden></p>
+  <p id="ok" class="ok" role="status" hidden></p>
+
   <section id="v-grabar" class="vista">
-    <h1>Reunión</h1>
-    <div class="tarjeta">
-      <a class="principal" href="shortcuts://run-shortcut?name=Iniciar%20reuni%C3%B3n">Iniciar reunión</a>
-      <p class="suave">Graba con Notas de Voz: puedes bloquear el iPhone. Pausa, continúa y termina <strong>en Notas de Voz</strong>; desde aquí no se puede saber si está grabando.</p>
-      <button id="procesar" class="boton">Procesar grabación</button>
-      <ol id="pasos" hidden>
-        <li>En Notas de Voz, termina la grabación.</li>
-        <li>Tócala › <strong>···</strong> › Compartir.</li>
-        <li>Elige <strong>Enviar reunión</strong>.</li>
-        <li>Vuelve aquí: aparecerá en Historial cuando Drive la tenga.</li>
-      </ol>
-    </div>
+    <h1>Grabar</h1>
+    <p id="sin-conexion" class="aviso" hidden>Falta conectar tu Drive: entra a Ajustes.</p>
+    <a id="iniciar-reunion" class="accion rojo" href="shortcuts://run-shortcut?name=Iniciar%20reuni%C3%B3n">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="currentColor"/></svg>
+      <span><strong>Iniciar reunión</strong><small>Graba en Notas de Voz, también bloqueado</small></span>
+    </a>
+    <a id="finalizar-reunion" class="accion azul" href="shortcuts://run-shortcut?name=Finalizar%20reuni%C3%B3n">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>
+      <span><strong>Finalizar y enviar</strong><small>Detiene, eliges la grabación y la envías</small></span>
+    </a>
+    <p class="suave centro">La grabación se controla en Notas de Voz: aquí no se puede saber si está grabando.</p>
     <details>
-      <summary>Grabar dentro de esta app (pantalla encendida)</summary>
-    <input id="nombre" type="text" placeholder="Nombre de la reunión (opcional)" maxlength="100" autocomplete="off">
-    <div class="tarjeta centro">
-      <p id="estado" class="estado">Listo para grabar</p>
-      <p id="tiempo" class="tiempo">00:00:00</p>
-      <div class="nivel" aria-label="Nivel del micrófono"><div id="nivel"></div></div>
-      <button id="boton" class="redondo">Iniciar</button>
-      <button id="pausa" class="boton" hidden>Pausar</button>
-      <button id="oscurecer" class="boton enlace" hidden>Oscurecer pantalla</button>
-    </div>
-    <p id="aviso" class="aviso" role="alert" hidden></p>
-    <p id="ok" class="ok" role="status" hidden></p>
-    <p class="suave">Aquí la app debe quedar abierta y la pantalla encendida: al bloquear, la grabación queda en pausa.</p>
+      <summary>¿No se envió?</summary>
+      <ol>
+        <li>En Notas de Voz, toca la grabación › <strong>···</strong> › Compartir.</li>
+        <li>Elige <strong>Enviar reunión</strong>.</li>
+        <li>Vuelve aquí y revisa Historial.</li>
+      </ol>
     </details>
   </section>
 
@@ -118,6 +113,23 @@
       </label>
       <label class="interruptor"><input id="auto" type="checkbox"> Subir automáticamente al terminar</label>
     </div>
+    <details class="tarjeta">
+      <summary>Grabadora de respaldo</summary>
+      <p class="suave">Solo si Notas de Voz falla: aquí la pantalla debe quedar encendida; al bloquear, se pausa.</p>
+    <input id="nombre" type="text" placeholder="Nombre de la reunión (opcional)" maxlength="100" autocomplete="off">
+    <div class="tarjeta centro">
+      <p id="estado" class="estado">Listo para grabar</p>
+      <p id="tiempo" class="tiempo">00:00:00</p>
+      <div class="nivel" aria-label="Nivel del micrófono"><div id="nivel"></div></div>
+      <button id="boton" class="redondo">Iniciar</button>
+      <button id="pausa" class="boton" hidden>Pausar</button>
+      <button id="oscurecer" class="boton enlace" hidden>Oscurecer pantalla</button>
+    </div>
+    </details>
+    <details class="tarjeta">
+      <summary>Atajos que usa la app</summary>
+      <p class="suave"><strong>Iniciar reunión</strong>: Crear grabación.<br><strong>Finalizar reunión</strong>: Detener grabación, Seleccionar grabación y Ejecutar «Enviar reunión».<br><strong>Enviar reunión</strong>: sube a Drive el audio que recibe.</p>
+    </details>
     <div class="tarjeta"><h2>Estado</h2><p id="diagnostico" class="suave"></p></div>
   </section>
 </main>
@@ -125,9 +137,9 @@
 <div id="telon" hidden><p id="telon-tiempo"></p><p>Grabando. Toca dos veces para volver.</p></div>
 
 <nav>
-  <button data-v="grabar" class="activa">Reunión</button>
-  <button data-v="historial">Historial</button>
-  <button data-v="ajustes">Ajustes</button>
+  <button data-v="grabar" class="activa"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Grabar</button>
+  <button data-v="historial"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Historial</button>
+  <button data-v="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Ajustes</button>
 </nav>
 <script src="md5.js"></script>
 <script src="minuta.js"></script>

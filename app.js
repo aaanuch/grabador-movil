@@ -248,7 +248,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { interrumpir('Saliste de la app o se bloqueó la pantalla.'); return; }
   if (g) { despierta(true); return; }
   reintentar();
-  if (ajustes.url && navigator.onLine) consultarEstados().then(refrescar, () => {});   // al volver de Notas de Voz
+  if (!trasFinalizar() && ajustes.url && navigator.onLine) consultarEstados().then(refrescar, () => {});   // al volver de Notas de Voz
 });
 
 /* ---------- Drive (a través del Apps Script) ---------- */
@@ -561,6 +561,7 @@ let vista = 'grabar';
 function ver(v) {
   vista = v;
   if (v !== 'detalle') $('audio').pause();
+  if (!g) mostrar('ok');              // la confirmación de guardado no sigue de pantalla en pantalla
   document.querySelectorAll('.vista').forEach(s => { s.hidden = s.id !== 'v-' + v; });
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('activa', b.dataset.v === (v === 'detalle' || v === 'minuta' ? 'historial' : v)));
   scrollTo(0, 0);
@@ -583,24 +584,35 @@ async function probar() {
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) { $('conexion').textContent = 'La dirección debe empezar con https://script.google.com/macros/s/ y terminar en /exec.'; return; }
   localStorage.setItem('url', url); localStorage.setItem('clave', $('clave').value.trim());
   $('conexion').textContent = 'Probando…';
-  try { await pedir('estados', {}); $('conexion').textContent = 'Conectado ✓'; reintentar(); }
+  try { await pedir('estados', {}); $('conexion').textContent = 'Conectado ✓'; $('sin-conexion').hidden = true; reintentar(); }
   catch (e) { $('conexion').textContent = 'No conecta: ' + e.message; }
   diagnostico();
 }
 
 async function actualizar() {
   mostrar('msg-historial', 'Actualizando…');
-  try { await consultarEstados(); mostrar('msg-historial', 'Estados actualizados.'); }
+  try { await consultarEstados(); mostrar('msg-historial', 'Actualizado desde Drive. Si falta una reunión, aún no ha llegado.'); }
   catch (e) { mostrar('msg-historial', 'No se pudo actualizar: ' + e.message); }
   pintarLista();
   reintentar();
+}
+
+/* Al volver de «Finalizar y enviar» se abre Historial y se pregunta a Drive: la app no da nada por enviado. */
+function trasFinalizar() {
+  const cuando = Number(localStorage.getItem('finalizada') || 0);
+  if (!cuando) return false;
+  localStorage.removeItem('finalizada');
+  if (Date.now() - cuando > 3600000 || !ajustes.url) return false;
+  ver('historial');
+  actualizar();
+  return true;
 }
 
 async function arrancar() {
   db = await abrirDB();
   document.querySelectorAll('nav button').forEach(b => { b.onclick = () => ver(b.dataset.v); });
   $('boton').onclick = () => (g ? detener() : iniciar());
-  $('procesar').onclick = () => { $('pasos').hidden = !$('pasos').hidden; };
+  $('finalizar-reunion').onclick = () => localStorage.setItem('finalizada', Date.now());
   $('pausa').onclick = () => (g && g.rec.state === 'paused' ? continuar() : pausar());
   $('oscurecer').onclick = () => { $('telon').hidden = false; };
   let toque = 0;
@@ -637,5 +649,7 @@ async function arrancar() {
   if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {});
   await recuperar();
   reintentar();
+  $('sin-conexion').hidden = !!(ajustes.url && ajustes.clave);
+  trasFinalizar();
 }
 arrancar().catch(e => mostrar('aviso', 'La app no pudo iniciar: ' + e.message));
