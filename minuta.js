@@ -44,6 +44,7 @@ const Minuta = (() => {
   }
 
   function duracion(segundos) {
+    if (segundos < 60) return Math.max(1, Math.round(segundos)) + ' s';
     const min = Math.max(1, Math.round(segundos / 60));
     return min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min` : `${min} min`;
   }
@@ -83,8 +84,9 @@ const Minuta = (() => {
   }
   const limpio = t => t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/(^|[^\w])\*(.+?)\*(?!\w)/g, '$1$2');
 
-  function pdf(texto) {
-    const ANCHO = 595, ALTO = 842, X = 50, W = ANCHO - 2 * X, BASE = 56;
+  const ETIQUETAS = { completa: 'APUNTES DE LA REUNIÓN', breve: 'MINUTA EJECUTIVA', transcripcion: 'TRANSCRIPCIÓN' };
+  function pdf(texto, tipo, titulo) {
+    const ANCHO = 595, ALTO = 842, X = 57, W = ANCHO - 2 * X, BASE = 62;
     const lienzo = document.createElement('canvas').getContext('2d');
     const medir = (t, tam, negrita) => { lienzo.font = `${negrita ? 'bold ' : ''}${tam * 10}px Helvetica, Arial, sans-serif`; return lienzo.measureText(t).width / 10; };
     const paginas = [[]];
@@ -140,22 +142,27 @@ const Minuta = (() => {
       }
     }
 
-    let enTabla = false;
+    const raya = yy => op(`0.81 0.835 0.875 RG 0.8 w ${X} ${yy.toFixed(2)} m ${ANCHO - X} ${yy.toFixed(2)} l S`);
+    if (ETIQUETAS[tipo]) { parrafo(ETIQUETAS[tipo], 8.5, true, 'azul', 0); y -= 4; }
+    let enTabla = false, portada = false;
     for (const linea of texto.split('\n')) {
       const x = linea.trim();
       const esFila = x.startsWith('|');
       if (enTabla && !esFila) y -= 4;
       if (!x) { y -= 4; enTabla = false; continue; }
-      if (x.startsWith('# ')) { parrafo(x.slice(2), 17, true, '', 0); y -= 6; }
+      if (x.startsWith('# ')) { parrafo(x.slice(2), 19, true, '', 0); y -= 6; portada = true; }
       else if (x.startsWith('###')) { asegurar(40); y -= 4; parrafo(x.replace(/^[#\s]+/, ''), 10.5, true, '', 0); y -= 2; }
-      else if (x.startsWith('##')) { asegurar(60); y -= 8; parrafo(x.replace(/^[#\s]+/, ''), 12, true, 'azul', 0); y -= 3; }
+      else if (x.startsWith('##')) { asegurar(70); if (portada) { y -= 10; raya(y); y -= 4; portada = false; } y -= 10; parrafo(x.replace(/^[#\s]+/, ''), 12, true, 'azul', 0); y -= 3; }
       else if (esFila) { if (!enTabla) y -= 4; fila(x.replace(/^\||\|$/g, '').split('|').map(c => c.trim()), !enTabla); }
       else if (x.startsWith('- ')) parrafo(x.slice(2).replace(/^\[ \] /, ''), 10, false, '', 14, '•');
+      else if (portada) parrafo(x.replace(/^> /, ''), 9.5, false, 'gris', 0);
       else parrafo(x.replace(/^> /, ''), 10, false, '', 0);
       enTabla = esFila;
     }
     paginas.forEach((p, i) => {
       const t = `Página ${i + 1} de ${paginas.length}`;
+      p.push(`0.81 0.835 0.875 RG 0.6 w ${X} 42 m ${ANCHO - X} 42 l S`);
+      p.push(`BT /F1 8 Tf ${color('gris')} rg ${X} 30 Td (${winAnsi((titulo || '').slice(0, 70)).replace(/[\\()]/g, '\\$&')}) Tj ET`);
       p.push(`BT /F1 8 Tf ${color('gris')} rg ${(ANCHO - X - medir(t, 8)).toFixed(2)} 30 Td (${winAnsi(t)}) Tj ET`);
     });
 
@@ -179,5 +186,5 @@ const Minuta = (() => {
     return Uint8Array.from(salida, c => c.charCodeAt(0));
   }
 
-  return { disponibles, componer, nombreArchivo, pdf };
+  return { disponibles, componer, nombreArchivo, pdf, duracion, limpio };
 })();

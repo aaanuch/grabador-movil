@@ -46,6 +46,8 @@
       <label class="boton">Importar audio<input id="importar" type="file" accept="audio/*,.m4a,.mp3,.wav" hidden></label>
       <button id="actualizar" class="boton">Actualizar</button>
     </div>
+    <input id="buscar" type="search" placeholder="Buscar por nombre, fecha o proyecto" autocomplete="off" aria-label="Buscar reuniones">
+    <label class="interruptor suave"><input id="sin-pruebas" type="checkbox"> Ocultar pruebas</label>
     <p id="msg-historial" class="suave" hidden></p>
     <ul id="lista"></ul>
   </section>
@@ -54,8 +56,9 @@
     <button id="volver" class="boton enlace">‹ Historial</button>
     <h1 id="d-nombre"></h1>
     <p id="d-datos" class="suave"></p>
-    <p id="d-estado" class="chip"></p>
-    <div id="d-minuta" class="pdfs" hidden>
+    <ul id="d-pasos" class="pasos" aria-label="Avance"></ul>
+    <p id="d-estado" class="chip" hidden></p>
+    <div id="d-minuta" class="dos" hidden>
       <button id="d-pdf-completo" class="boton primario grande">PDF reunión completa</button>
       <button id="d-pdf-ejecutivo" class="boton grande">PDF ejecutivo</button>
     </div>
@@ -77,7 +80,9 @@
       <button id="borrar" class="boton peligro">Borrar del teléfono</button>
     </div>
     <p id="d-msg" class="aviso" hidden></p>
-    <div id="d-apuntes" class="tarjeta" hidden><h2>Apuntes</h2><pre id="d-texto"></pre><a id="d-enlace" target="_blank" rel="noopener noreferrer" hidden>Abrir en Notion</a></div>
+    <p><a id="d-enlace" class="boton" target="_blank" rel="noopener noreferrer" hidden>Abrir en Notion</a></p>
+    <div id="d-apuntes" class="tarjeta documento" hidden><div id="d-texto"></div></div>
+    <p><button id="d-prueba" class="boton enlace"></button></p>
   </section>
 
   <section id="v-minuta" class="vista" hidden>
@@ -85,11 +90,12 @@
     <h1>PDF de la reunión</h1>
     <select id="m-tipo" aria-label="Tipo de documento"></select>
     <div id="m-secciones" class="fila"></div>
-    <p class="suave">Revisa antes de compartir: borra aquí lo confidencial. Tus apuntes no cambian.</p>
-    <textarea id="m-texto" rows="16" aria-label="Contenido del PDF"></textarea>
-    <div id="m-vista" class="tarjeta" hidden></div>
-    <p><button id="m-ver" class="boton grande">Vista previa</button></p>
-    <button id="m-compartir" class="boton primario grande">Compartir o guardar PDF</button>
+    <div class="fila">
+      <p class="suave crece">Así saldrá el documento. Tus apuntes no cambian.</p>
+      <button id="m-ver" class="boton">Editar</button>
+    </div>
+    <div id="m-doc" class="tarjeta documento"></div>
+    <button id="m-compartir" class="boton primario grande fijo">Compartir o guardar PDF</button>
     <p class="suave">Se abre el menú del iPhone: WhatsApp, Mail o «Guardar en Archivos». Nada se envía hasta que tú lo hagas.</p>
   </section>
 

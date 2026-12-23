@@ -327,7 +327,7 @@ const fichaAbierta = async () => (abierta[0] === 'r' ? remotos().find(x => x.id 
 function datosMinuta(f) {
   const i = f.info || info({}), d = new Date(f.inicio);
   const local = `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}T${dos(d.getHours())}:${dos(d.getMinutes())}`;
-  return Object.assign({}, i, { nombre: f.nombre, inicio: i.inicio || local, duracion_s: i.duracion_s || f.duracion_s || 0, apuntes: f.apuntes || '' });
+  return Object.assign({}, i, { nombre: titulo(f), inicio: i.inicio || local, duracion_s: i.duracion_s || f.duracion_s || 0, apuntes: f.apuntes || '' });
 }
 
 async function abrirMinuta(tipo) {
@@ -337,8 +337,8 @@ async function abrirMinuta(tipo) {
   if (minuta.apuntes) s.append(new Option('PDF reunión completa', 'completa'), new Option('PDF ejecutivo', 'breve'));
   if (minuta.transcripcion) s.append(new Option('Transcripción íntegra', 'transcripcion'));
   if (minuta.apuntes) s.value = tipo;
+  editando = false;
   seccionesMinuta();
-  vistaMinuta(false);
   ver('minuta');
 }
 
@@ -355,43 +355,72 @@ function seccionesMinuta() {
 
 function componerMinuta() {
   const incluir = Array.from($('m-secciones').querySelectorAll('input:checked'), c => c.value);
-  $('m-texto').value = Minuta.componer(minuta, $('m-tipo').value, incluir);
-  if (!$('m-vista').hidden) vistaMinuta(true);
+  lineas = lineasDe(Minuta.componer(minuta, $('m-tipo').value, incluir));
+  pintarMinuta();
 }
 
-/* Vista previa del contenido revisado (títulos, puntos y tabla), sin generar el archivo. */
-function vistaMinuta(mostrar_) {
-  const caja = $('m-vista');
+function pintarMinuta() {
+  $('m-ver').textContent = editando ? 'Listo' : 'Editar';
+  pintarDocumento($('m-doc'), lineas, editando);
+}
+
+/* ---------- documento legible: sin símbolos de formato a la vista ---------- */
+let lineas = [], editando = false;
+
+function lineasDe(texto) {
+  return String(texto).split(/\r?\n/).map(x => x.trim()).filter(x => x && !/^-{3,}$/.test(x) && !/^\|[\s:|-]+\|$/.test(x)).map(x => {
+    const limpia = v => Minuta.limpio(v).replace(/`/g, '');
+    if (x.startsWith('|')) return { pre: '|', celdas: x.replace(/^\||\|$/g, '').split('|').map(c => limpia(c.trim())) };
+    const m = x.match(/^(#{1,6} |- (?:\[[ xX]?\] )?|> )?(.*)$/);
+    const pre = !m[1] ? '' : m[1][0] === '-' ? '- ' : m[1].length > 3 && m[1][0] === '#' ? '### ' : m[1];
+    return { pre, texto: limpia(m[2]) };
+  });
+}
+
+const textoDe = ls => ls.map(l => (l.pre === '|' ? '| ' + l.celdas.map(c => c.replace(/\|/g, '/')).join(' | ') + ' |' : l.pre + l.texto)).join('\n') + '\n';
+
+function pintarDocumento(caja, ls, editable) {
   caja.textContent = '';
-  caja.hidden = !mostrar_;
-  $('m-texto').hidden = mostrar_;
-  $('m-ver').textContent = mostrar_ ? 'Volver a editar' : 'Vista previa';
-  if (!mostrar_) return;
-  const nuevo = (etiqueta, texto, padre = caja) => {
-    const e = document.createElement(etiqueta);
-    e.textContent = texto.replace(/\*\*(.+?)\*\*/g, '$1');
-    return padre.appendChild(e);
+  let lista = null, tabla = null;
+  const nodo = (etiqueta, padre, texto, alEscribir) => {
+    const e = padre.appendChild(document.createElement(etiqueta));
+    if (texto === undefined) return e;
+    const t = e.appendChild(document.createElement('span'));
+    t.textContent = texto;
+    if (editable) { t.contentEditable = 'true'; t.oninput = () => alEscribir(t.textContent.replace(/\s+/g, ' ')); }
+    return e;
   };
-  let tabla = null;
-  for (const linea of $('m-texto').value.split('\n')) {
-    const x = linea.trim();
-    if (!x.startsWith('|')) tabla = null;
-    if (!x) continue;
-    if (x.startsWith('# ')) nuevo('h3', x.slice(2));
-    else if (x.startsWith('##')) nuevo('h4', x.replace(/^[#\s]+/, ''));
-    else if (x.startsWith('|')) {
+  const quitar = (e, desde, cuantas) => {
+    if (!editable) return;
+    const b = document.createElement('button');
+    b.className = 'quitar'; b.textContent = '✕'; b.setAttribute('aria-label', 'Quitar');
+    b.onclick = () => { ls.splice(desde, cuantas); pintarDocumento(caja, ls, editable); };
+    e.prepend(b);
+  };
+  ls.forEach((l, i) => {
+    if (l.pre !== '- ') lista = null;
+    if (l.pre !== '|') tabla = null;
+    if (l.pre === '|') {
       const encabezado = !tabla;
-      tabla = tabla || caja.appendChild(document.createElement('table'));
-      const fila = tabla.appendChild(document.createElement('tr'));
-      x.replace(/^\||\|$/g, '').split('|').forEach(c => nuevo(encabezado ? 'th' : 'td', c.trim(), fila));
-    } else if (x.startsWith('- ')) nuevo('p', '• ' + x.slice(2).replace(/^\[ \] /, ''));
-    else nuevo('p', x.replace(/^> /, ''));
-  }
+      tabla = tabla || nodo('table', caja);
+      const fila = nodo('tr', tabla);
+      l.celdas.forEach((c, n) => nodo(encabezado ? 'th' : 'td', fila, c, v => { l.celdas[n] = v; }));
+      if (!encabezado) quitar(fila.lastChild, i, 1);
+      return;
+    }
+    if (l.pre === '- ') lista = lista || nodo('ul', caja);
+    const etiqueta = { '# ': 'h3', '## ': 'h4', '### ': 'h5', '- ': 'li' }[l.pre] || 'p';
+    const e = nodo(etiqueta, l.pre === '- ' ? lista : caja, l.texto, v => { l.texto = v; });
+    if (l.pre === '# ') return;
+    let fin = i + 1;                       // quitar un título quita toda su sección
+    if (l.pre === '## ') while (fin < ls.length && ls[fin].pre !== '## ') fin++;
+    quitar(e, i, fin - i);
+  });
 }
 
 async function compartirMinuta() {
   // Sin esperas antes de compartir: iOS solo abre la hoja de compartir como respuesta directa al toque.
-  const archivo = new File([Minuta.pdf($('m-texto').value)], Minuta.nombreArchivo(minuta, $('m-tipo').value), { type: 'application/pdf' });
+  const archivo = new File([Minuta.pdf(textoDe(lineas), $('m-tipo').value, minuta.nombre)], Minuta.nombreArchivo(minuta, $('m-tipo').value), { type: 'application/pdf' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [archivo] })) { await navigator.share({ files: [archivo] }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
@@ -405,12 +434,18 @@ async function consultarEstados() {
   const mapa = r.reuniones || {};
   const locales = await fichas();
   const porArchivo = {};
-  Object.values(mapa).forEach(s => { if (s.archivo) porArchivo[s.archivo] = s; });
+  Object.keys(mapa).forEach(k => { if (mapa[k].archivo) porArchivo[mapa[k].archivo] = k; });
+  const vistas = new Set(locales.map(f => f.sha256));
+  const ficha = (id, s, extra) => Object.assign({ id, remoto: true, nombre: s.nombre || '', inicio: s.inicio || '', estado: 'subida',
+    etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', drive: enlaceDrive(s.drive), aparato: s.aparato || 'iphone',
+    respaldada: s.respaldada !== false, aprox: !!s.inicio_aprox, duracion_s: s.duracion_s || 0, info: info(s) }, extra);
   const fuera = (r.archivos || []).filter(x => !locales.some(f => f.md5 === x.md5)).map(x => {
-    const s = porArchivo[x.nombre] || {};
-    return { id: 'r' + x.md5, remoto: true, nombre: s.nombre || x.nombre.replace(/\.\w+$/, ''), inicio: x.fecha, estado: 'subida',
-      etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', drive: enlaceDrive(x.enlace), info: info(s) };
+    const clave = porArchivo[x.nombre], s = mapa[clave] || {};
+    if (clave) vistas.add(clave);
+    return ficha('r' + x.md5, s, { nombre: s.nombre || x.nombre.replace(/\.\w+$/, ''), inicio: s.inicio || x.fecha, subida: x.fecha,
+      aprox: !s.inicio || !!s.inicio_aprox, respaldada: true, drive: enlaceDrive(x.enlace) });
   });
+  Object.keys(mapa).filter(k => !vistas.has(k) && mapa[k].aparato).forEach(k => fuera.push(ficha('r' + k, mapa[k])));
   try { localStorage.setItem('remotos', JSON.stringify(fuera)); }
   catch (e) {          // sin espacio: se guarda todo menos las transcripciones
     fuera.forEach(f => { f.info.transcripcion = ''; });
@@ -419,7 +454,7 @@ async function consultarEstados() {
   for (const f of locales) {
     const s = mapa[f.sha256];
     if (!s) continue;
-    Object.assign(f, { info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
+    Object.assign(f, { proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
     await escribir('grab', f);
   }
 }
@@ -433,21 +468,62 @@ function textoEstado(f) {
   return f.estado === 'grabando' ? 'Grabando' : 'Guardada en el teléfono';
 }
 
+const marcas = () => { try { return JSON.parse(localStorage.getItem('pruebas') || '{}'); } catch (e) { return {}; } };
+const esPrueba = f => { const m = marcas()[f.id]; return m === undefined ? /\b(prueba|test|ficticio)/i.test(f.nombre) : m; };
+
+function titulo(f) {
+  const limpio = f.nombre.replace(/^\d{4}-\d{2}-\d{2}([ _T]+\d{2}[.:h-]?\d{2})?[ _-]*/, '').trim();
+  const generico = !limpio || /^(reuni[oó]n|grabaci[oó]n|audio|nueva grabaci[oó]n)( \d+)?$/i.test(limpio);
+  const tema = f.info && f.info.temas && f.info.temas[0];
+  return generico && tema ? tema : limpio || 'Reunión sin nombre';
+}
+
+function fechaDe(f, largo) {
+  const d = new Date(f.inicio);
+  return isNaN(d) ? 'Sin fecha' : d.toLocaleString('es-CL', { dateStyle: largo ? 'long' : 'medium', timeStyle: 'short' });
+}
+
+const proyecto = f => (f.info && f.info.proyecto) || f.proyectoNotion || '';
+const sinAcentos = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 async function pintarLista() {
-  const lista = (await fichas()).filter(f => f.estado !== 'grabando').concat(remotos()).sort((a, b) => b.inicio.localeCompare(a.inicio));
+  const todas = (await fichas()).filter(f => f.estado !== 'grabando').concat(remotos()).sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)));
+  const buscado = sinAcentos($('buscar').value).split(/\s+/).filter(Boolean);
+  const lista = todas.filter(f => {
+    if ($('sin-pruebas').checked && esPrueba(f)) return false;
+    const d = new Date(f.inicio), corta = isNaN(d) ? '' : `${dos(d.getDate())}-${dos(d.getMonth() + 1)}-${d.getFullYear()}`;
+    const donde = sinAcentos([titulo(f), f.nombre, proyecto(f), fechaDe(f, true), corta].join(' '));
+    return buscado.every(p => donde.includes(p));
+  });
   const ul = $('lista');
   ul.textContent = '';
-  if (!lista.length) { const li = document.createElement('li'); li.className = 'suave'; li.textContent = 'Aún no hay grabaciones.'; ul.append(li); }
+  if (!lista.length) { const li = document.createElement('li'); li.className = 'suave'; li.textContent = todas.length ? 'Ninguna reunión coincide.' : 'Aún no hay grabaciones.'; ul.append(li); }
   for (const f of lista) {
     const li = document.createElement('li'), b = document.createElement('button');
-    const n = document.createElement('strong'), d = document.createElement('span'), e = document.createElement('span');
-    n.textContent = f.nombre;
+    const n = document.createElement('strong'), d = document.createElement('span');
+    n.textContent = titulo(f);
     d.className = 'suave';
-    d.textContent = new Date(f.inicio).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' }) + (f.remoto ? ' (subida)' : ` · ${corto(f.duracion_s)}`);
-    e.className = 'chip'; e.textContent = textoEstado(f);
-    b.append(n, d, document.createElement('br'), e);
+    d.textContent = [fechaDe(f), f.duracion_s ? Minuta.duracion(f.duracion_s) : '', f.aparato === 'windows' ? 'Windows' : 'iPhone'].filter(Boolean).join(' · ');
+    b.append(n, d, document.createElement('br'));
+    const chip = (texto, clase) => { const c = document.createElement('span'); c.className = 'chip ' + (clase || ''); c.textContent = texto; b.append(c); };
+    chip(textoEstado(f));
+    if (proyecto(f)) chip(proyecto(f), 'proyecto');
+    if (esPrueba(f)) chip('Prueba', 'prueba');
     b.onclick = () => abrir(f.id);
     li.append(b); ul.append(li);
+  }
+}
+
+/* Solo se marca como hecho lo que Drive o el computador confirmaron. */
+function pintarPasos(f) {
+  const n = ['importada', 'transcrita', 'apuntes', 'notion'].indexOf(f.etapa);
+  const pasos = [['Respaldo en Drive', f.remoto ? f.respaldada !== false : f.estado === 'subida'], ['Transcripción', n >= 1], ['Apuntes', n >= 2], ['Guardado en Notion', n >= 3]];
+  $('d-pasos').textContent = '';
+  for (const [nombre, hecho] of pasos) {
+    const li = document.createElement('li');
+    li.className = hecho ? 'hecho' : '';
+    li.textContent = nombre + (hecho ? ' ✓' : ' · pendiente');
+    $('d-pasos').append(li);
   }
 }
 
@@ -473,16 +549,25 @@ async function pintarDetalle() {
   $('d-minuta').hidden = !(f.apuntes || (f.info && f.info.transcripcion));
   $('d-drive').hidden = !f.drive;
   if (f.drive) $('d-drive').href = f.drive;
-  $('d-nombre').textContent = f.nombre;
-  const cuando = new Date(f.inicio).toLocaleString('es-CL', { dateStyle: 'long', timeStyle: 'short' });
-  $('d-datos').textContent = f.remoto ? `Subida a Drive: ${cuando} · El audio no está guardado en esta app` :
-    `${cuando} · ${corto(f.duracion_s)} · ${mb(f.bytes)}` + (f.interrumpida ? ' · tuvo una interrupción' : '');
-  $('d-estado').textContent = textoEstado(f);
+  $('d-nombre').textContent = titulo(f);
+  const datos = [];
+  const real = f.remoto ? f.inicio && !(f.aprox && f.subida) : true;
+  if (real) datos.push(`Grabada: ${fechaDe(f, true)}${f.aprox ? ' (aprox.)' : ''}`);
+  if (f.subida) datos.push('Subida a Drive: ' + fechaDe({ inicio: f.subida }, true));
+  if (f.duracion_s) datos.push('Duración: ' + Minuta.duracion(f.duracion_s));
+  datos.push(f.aparato === 'windows' ? 'Grabada en el computador' : f.remoto ? 'Enviada desde el iPhone' : mb(f.bytes));
+  if (proyecto(f)) datos.push('Proyecto: ' + proyecto(f));
+  if (f.interrumpida) datos.push('Tuvo una interrupción');
+  $('d-datos').style.whiteSpace = 'pre-line';
+  $('d-datos').textContent = datos.join('\n');
+  pintarPasos(f);
+  mostrar('d-estado', subiendo.has(f.id) || errores.has(f.id) ? textoEstado(f) : '');
+  $('d-prueba').textContent = esPrueba(f) ? 'No es una prueba' : 'Marcar como prueba';
   $('subir').hidden = f.estado === 'subida';
   $('subir').disabled = subiendo.has(f.id);
   mostrar('d-msg', errores.get(f.id));
   $('d-apuntes').hidden = !f.apuntes;
-  $('d-texto').textContent = f.apuntes || '';
+  pintarDocumento($('d-texto'), lineasDe(f.apuntes || ''), false);
   const enlace = /^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(f.enlace || '') ? f.enlace : '';
   $('d-enlace').hidden = !enlace;
   if (enlace) $('d-enlace').href = enlace;
@@ -622,7 +707,20 @@ async function arrancar() {
   $('volver').onclick = () => ver('historial');
   $('d-pdf-completo').onclick = () => abrirMinuta('completa');
   $('d-pdf-ejecutivo').onclick = () => abrirMinuta('breve');
-  $('m-ver').onclick = () => vistaMinuta($('m-vista').hidden);
+  $('m-ver').onclick = () => { editando = !editando; pintarMinuta(); };
+  $('buscar').oninput = pintarLista;
+  $('sin-pruebas').checked = localStorage.getItem('sinPruebas') === 'si';
+  $('sin-pruebas').onchange = e => { localStorage.setItem('sinPruebas', e.target.checked ? 'si' : 'no'); pintarLista(); };
+  $('d-prueba').onclick = async () => {
+    const f = await fichaAbierta(), m = marcas();
+    m[f.id] = !esPrueba(f);
+    localStorage.setItem('pruebas', JSON.stringify(m));
+    pintarDetalle();
+  };
+  // Mientras se mira el historial, se vuelve a preguntar a Drive cada minuto.
+  setInterval(() => {
+    if ((vista === 'historial' || vista === 'detalle') && document.visibilityState === 'visible' && ajustes.url && navigator.onLine) consultarEstados().then(refrescar, () => {});
+  }, 60000);
   $('m-volver').onclick = () => ver('detalle');
   $('m-tipo').onchange = seccionesMinuta;
   $('m-compartir').onclick = compartirMinuta;
