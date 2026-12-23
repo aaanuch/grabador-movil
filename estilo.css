@@ -1,0 +1,44 @@
+/* Mismos colores que la app de escritorio (interfaz/estilos.py) */
+:root { --azul: #2563eb; --rojo: #c62828; --verde: #15803d; --ambar: #b45309; --gris: #6b7280; --borde: #e3e7ee; --fondo: #f7f8fa; --texto: #111827; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--fondo); color: var(--texto); font-family: -apple-system, system-ui, 'Segoe UI', sans-serif; font-size: 16px; }
+main { max-width: 520px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 90px); }
+h1 { font-size: 1.5rem; margin: 0 0 14px; overflow-wrap: anywhere; }
+h2 { font-size: .9rem; color: var(--gris); margin: 0 0 10px; }
+.tarjeta { background: #fff; border: 1px solid var(--borde); border-radius: 14px; padding: 16px; margin: 12px 0; }
+.centro { text-align: center; justify-content: center; }
+.suave { color: var(--gris); font-size: .9rem; }
+.estado { font-weight: 600; margin: 0; }
+.tiempo { font-size: 3.2rem; font-weight: 200; font-variant-numeric: tabular-nums; margin: 8px 0; }
+.nivel { height: 12px; border-radius: 6px; background: #e2e6ee; overflow: hidden; margin-bottom: 22px; }
+#nivel { height: 100%; width: 0; background: #16a34a; }
+button, .boton, input, select { font: inherit; }
+.boton, label.boton { display: inline-block; min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid #cfd5df; background: #fff; color: var(--texto); margin: 0; cursor: pointer; }
+.boton:disabled { opacity: .45; }
+.primario { background: var(--azul); border-color: var(--azul); color: #fff; font-weight: 600; }
+.peligro { color: var(--rojo); border-color: #e5b9b9; }
+.enlace { border: none; background: none; color: var(--azul); }
+.redondo { width: 132px; height: 132px; border-radius: 50%; border: none; background: var(--rojo); color: #fff; font-size: 1.3rem; font-weight: 700; display: block; margin: 0 auto 14px; }
+.redondo.grabando { background: var(--texto); }
+.fila { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+input[type=text], input[type=url], input[type=password], select { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid #cfd5df; border-radius: 10px; background: #fff; margin-top: 4px; }
+input[type=range] { width: 100%; }
+label { display: block; margin-bottom: 12px; }
+.interruptor input { width: 20px; height: 20px; vertical-align: -4px; }
+.aviso { background: #fef3e2; color: var(--ambar); border-radius: 10px; padding: 12px; font-weight: 600; white-space: pre-line; }
+.ok { background: #e7f6ec; color: var(--verde); border-radius: 10px; padding: 12px; font-weight: 600; }
+ul { list-style: none; padding: 0; margin: 0; }
+li button { width: 100%; text-align: left; background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; color: var(--texto); }
+#lista strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { display: inline-block; background: #eef1f6; color: #374151; border-radius: 999px; padding: 3px 10px; font-size: .8rem; margin: 6px 0 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .95rem; margin: 0 0 8px; }
+nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: #fff; border-top: 1px solid var(--borde); padding-bottom: env(safe-area-inset-bottom); }
+nav button { flex: 1; min-height: 56px; border: none; background: none; color: var(--gris); font-weight: 600; }
+nav button.activa { color: var(--azul); box-shadow: inset 0 3px var(--azul); }
+#telon { position: fixed; inset: 0; z-index: 10; background: #000; color: #555; display: flex; flex-direction: column; align-items: center; justify-content: center; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+#telon-tiempo { font-size: 2rem; font-variant-numeric: tabular-nums; }
+.principal { display: block; text-align: center; text-decoration: none; background: var(--rojo); color: #fff; font-size: 1.3rem; font-weight: 700; padding: 20px; border-radius: 16px; }
+a.boton { text-decoration: none; }
+summary { min-height: 44px; padding: 10px 0; color: var(--azul); font-weight: 600; cursor: pointer; }
+ol { padding-left: 22px; line-height: 1.7; }

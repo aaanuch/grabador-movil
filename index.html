@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; media-src 'self' blob:; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Grabador">
+<meta name="theme-color" content="#f7f8fa">
+<title>Grabador de reuniones</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-180.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+  <section id="v-grabar" class="vista">
+    <h1>Reunión</h1>
+    <div class="tarjeta">
+      <a class="principal" href="shortcuts://run-shortcut?name=Iniciar%20reuni%C3%B3n">Iniciar reunión</a>
+      <p class="suave">Graba con Notas de Voz: puedes bloquear el iPhone. Pausa, continúa y termina <strong>en Notas de Voz</strong>; desde aquí no se puede saber si está grabando.</p>
+      <button id="procesar" class="boton">Procesar grabación</button>
+      <ol id="pasos" hidden>
+        <li>En Notas de Voz, termina la grabación.</li>
+        <li>Tócala › <strong>···</strong> › Compartir.</li>
+        <li>Elige <strong>Enviar reunión</strong>.</li>
+        <li>Vuelve aquí: aparecerá en Historial cuando Drive la tenga.</li>
+      </ol>
+    </div>
+    <details>
+      <summary>Grabar dentro de esta app (pantalla encendida)</summary>
+    <input id="nombre" type="text" placeholder="Nombre de la reunión (opcional)" maxlength="100" autocomplete="off">
+    <div class="tarjeta centro">
+      <p id="estado" class="estado">Listo para grabar</p>
+      <p id="tiempo" class="tiempo">00:00:00</p>
+      <div class="nivel" aria-label="Nivel del micrófono"><div id="nivel"></div></div>
+      <button id="boton" class="redondo">Iniciar</button>
+      <button id="pausa" class="boton" hidden>Pausar</button>
+      <button id="oscurecer" class="boton enlace" hidden>Oscurecer pantalla</button>
+    </div>
+    <p id="aviso" class="aviso" role="alert" hidden></p>
+    <p id="ok" class="ok" role="status" hidden></p>
+    <p class="suave">Aquí la app debe quedar abierta y la pantalla encendida: al bloquear, la grabación queda en pausa.</p>
+    </details>
+  </section>
+
+  <section id="v-historial" class="vista" hidden>
+    <h1>Historial</h1>
+    <div class="fila">
+      <label class="boton">Importar audio<input id="importar" type="file" accept="audio/*,.m4a,.mp3,.wav" hidden></label>
+      <button id="actualizar" class="boton">Actualizar</button>
+    </div>
+    <p id="msg-historial" class="suave" hidden></p>
+    <ul id="lista"></ul>
+  </section>
+
+  <section id="v-detalle" class="vista" hidden>
+    <button id="volver" class="boton enlace">‹ Historial</button>
+    <h1 id="d-nombre"></h1>
+    <p id="d-datos" class="suave"></p>
+    <p id="d-estado" class="chip"></p>
+    <p><a id="d-drive" class="boton" target="_blank" rel="noopener noreferrer" hidden>Abrir el audio en Drive</a></p>
+    <div id="d-audio" class="tarjeta">
+      <audio id="audio" preload="metadata"></audio>
+      <input id="posicion" type="range" min="0" value="0" step="1" aria-label="Posición">
+      <p id="d-pos" class="suave centro"></p>
+      <div class="fila centro">
+        <button id="atras" class="boton">−10 s</button>
+        <button id="play" class="boton primario">Reproducir</button>
+        <button id="adelante" class="boton">+10 s</button>
+      </div>
+    </div>
+    <div id="d-acciones" class="fila">
+      <button id="subir" class="boton primario">Subir a Drive</button>
+      <button id="renombrar" class="boton">Renombrar</button>
+      <button id="compartir" class="boton">Compartir archivo</button>
+      <button id="borrar" class="boton peligro">Borrar del teléfono</button>
+    </div>
+    <p id="d-msg" class="aviso" hidden></p>
+    <div id="d-apuntes" class="tarjeta" hidden><h2>Apuntes</h2><pre id="d-texto"></pre><a id="d-enlace" target="_blank" rel="noopener noreferrer" hidden>Abrir en Notion</a></div>
+  </section>
+
+  <section id="v-ajustes" class="vista" hidden>
+    <h1>Ajustes</h1>
+    <div class="tarjeta">
+      <h2>Conexión con Drive</h2>
+      <label>Dirección del script<input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off"></label>
+      <label>Clave<input id="clave" type="password" autocomplete="off"></label>
+      <button id="probar" class="boton primario">Guardar y probar conexión</button>
+      <p id="conexion" class="suave"></p>
+    </div>
+    <div class="tarjeta">
+      <h2>Grabación y subida</h2>
+      <label>Calidad del audio
+        <select id="calidad">
+          <option value="32000">Ligera (≈15 MB por hora)</option>
+          <option value="64000">Normal (≈30 MB por hora)</option>
+          <option value="96000">Alta (≈45 MB por hora)</option>
+        </select>
+      </label>
+      <label class="interruptor"><input id="auto" type="checkbox"> Subir automáticamente al terminar</label>
+    </div>
+    <div class="tarjeta"><h2>Estado</h2><p id="diagnostico" class="suave"></p></div>
+  </section>
+</main>
+
+<div id="telon" hidden><p id="telon-tiempo"></p><p>Grabando. Toca dos veces para volver.</p></div>
+
+<nav>
+  <button data-v="grabar" class="activa">Reunión</button>
+  <button data-v="historial">Historial</button>
+  <button data-v="ajustes">Ajustes</button>
+</nav>
+<script src="md5.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
