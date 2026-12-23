@@ -438,16 +438,16 @@ async function consultarEstados() {
   const porArchivo = {};
   Object.keys(mapa).forEach(k => { if (mapa[k].archivo) porArchivo[mapa[k].archivo] = k; });
   const vistas = new Set(locales.map(f => f.sha256));
-  const ficha = (id, s, extra) => Object.assign({ id, remoto: true, nombre: s.nombre || '', inicio: s.inicio || '', estado: 'subida',
+  const ficha = (id, s, extra, k) => Object.assign({ id, remoto: true, nombre: s.nombre || '', inicio: s.inicio || '', estado: 'subida',
     etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', drive: enlaceDrive(s.drive), aparato: s.aparato || 'iphone',
-    respaldada: s.respaldada !== false, proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, aprox: !!s.inicio_aprox, duracion_s: s.duracion_s || 0, info: info(s) }, extra);
+    respaldada: s.respaldada !== false, clave: s.nube ? k : '', proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, aprox: !!s.inicio_aprox, duracion_s: s.duracion_s || 0, info: info(s) }, extra);
   const fuera = (r.archivos || []).filter(x => !locales.some(f => f.md5 === x.md5)).map(x => {
     const clave = porArchivo[x.nombre], s = mapa[clave] || {};
     if (clave) vistas.add(clave);
     return ficha('r' + x.md5, s, { nombre: s.nombre || x.nombre.replace(/\.\w+$/, ''), inicio: s.inicio || x.fecha, subida: x.fecha,
-      aprox: !s.inicio || !!s.inicio_aprox, respaldada: true, drive: enlaceDrive(x.enlace) });
+      aprox: !s.inicio || !!s.inicio_aprox, respaldada: true, drive: enlaceDrive(x.enlace) }, clave);
   });
-  Object.keys(mapa).filter(k => !vistas.has(k) && mapa[k].aparato).forEach(k => fuera.push(ficha('r' + k, mapa[k])));
+  Object.keys(mapa).filter(k => !vistas.has(k) && mapa[k].aparato).forEach(k => fuera.push(ficha('r' + k, mapa[k], {}, k)));
   try { localStorage.setItem('remotos', JSON.stringify(fuera)); }
   catch (e) {          // sin espacio: se guarda todo menos las transcripciones
     fuera.forEach(f => { f.info.transcripcion = ''; });
@@ -456,7 +456,7 @@ async function consultarEstados() {
   for (const f of locales) {
     const s = mapa[f.sha256];
     if (!s) continue;
-    Object.assign(f, { proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
+    Object.assign(f, { clave: s.nube ? f.sha256 : '', proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
     await escribir('grab', f);
   }
   conciliar();
@@ -617,6 +617,50 @@ async function pintarDetalle() {
   const enlace = /^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(f.enlace || '') ? f.enlace : '';
   $('d-enlace').hidden = !enlace;
   if (enlace) $('d-enlace').href = enlace;
+  pintarNotion(f);
+}
+
+/* ---------- guardar en Notion (solo al tocar el botón) ---------- */
+let guardando = false;
+
+async function pintarNotion(f) {
+  $('d-notion').hidden = !(f.clave && f.etapa === 'apuntes');
+  if ($('d-notion').hidden || guardando) return;
+  const s = $('d-proyecto');
+  if (s.dataset.de !== f.id) mostrar('d-notion-msg', '');
+  const llenar = lista => {
+    const elegido = s.dataset.de === f.id && s.options.length ? s.value : proyecto(f) || '';
+    s.textContent = '';
+    s.append(new Option('Sin proyecto', ''), ...lista.map(x => new Option(x, x)));
+    s.value = lista.includes(elegido) ? elegido : '';
+    s.dataset.de = f.id;
+  };
+  llenar(lista_('proyectosNotion'));
+  if (s.dataset.pedido) return;
+  s.dataset.pedido = 'si';
+  try {
+    const r = await pedir('notion_proyectos', {});
+    localStorage.setItem('proyectosNotion', JSON.stringify(r.proyectos || []));
+    if (abierta === f.id && !guardando) llenar(r.proyectos || []);
+  } catch (e) { s.dataset.pedido = ''; if (abierta === f.id) mostrar('d-notion-msg', e.message); }
+}
+
+async function guardarNotion() {
+  const id = abierta, f = await fichaAbierta(), destino = $('d-proyecto').value;
+  if (guardando || !f || !f.clave) return;
+  if (!confirm(`¿Guardar «${titulo(f)}» en tu Historial de reuniones de Notion?\n\nProyecto: ${destino || 'sin proyecto'}`)) return;
+  guardando = true;
+  $('d-guardar').disabled = true;
+  mostrar('d-notion-msg', 'Guardando en Notion…');
+  let aviso = '';
+  try { await pedir('notion', { id: f.clave, proyecto: destino, nombre: titulo(f) }); }
+  catch (e) { aviso = 'No se guardó: ' + e.message; }
+  guardando = false;
+  $('d-guardar').disabled = false;
+  if (!aviso) await consultarEstados().catch(() => {});
+  if (abierta !== id) return;
+  await pintarDetalle();
+  mostrar('d-notion-msg', aviso);
 }
 
 function pintarPosicion() {
@@ -877,6 +921,7 @@ async function arrancar() {
   $('atras').onclick = () => saltar(a.currentTime - 10);
   $('adelante').onclick = () => saltar(a.currentTime + 10);
   $('subir').onclick = () => subir(abierta);
+  $('d-guardar').onclick = guardarNotion;
   $('renombrar').onclick = renombrarAbierta;
   $('compartir').onclick = compartir;
   $('borrar').onclick = borrar;
