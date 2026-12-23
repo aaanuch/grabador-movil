@@ -317,6 +317,56 @@ function remotos() {
 }
 const enlaceDrive = u => (/^https:\/\/(drive|docs)\.google\.com\//.test(u || '') ? u : '');
 
+const info = s => ({ inicio: s.inicio || '', duracion_s: s.duracion_s || 0, proyecto: s.proyecto || '', temas: s.temas || [],
+  participantes: s.participantes || '', transcripcion: s.transcripcion || '' });
+
+/* ---------- minuta en PDF ---------- */
+let minuta = null;
+const fichaAbierta = async () => (abierta[0] === 'r' ? remotos().find(x => x.id === abierta) : leer('grab', abierta));
+
+function datosMinuta(f) {
+  const i = f.info || info({}), d = new Date(f.inicio);
+  const local = `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}T${dos(d.getHours())}:${dos(d.getMinutes())}`;
+  return Object.assign({}, i, { nombre: f.nombre, inicio: i.inicio || local, duracion_s: i.duracion_s || f.duracion_s || 0, apuntes: f.apuntes || '' });
+}
+
+async function abrirMinuta() {
+  minuta = datosMinuta(await fichaAbierta());
+  const s = $('m-tipo');
+  s.textContent = '';
+  if (minuta.apuntes) s.append(new Option('Minuta ejecutiva breve', 'breve'), new Option('Apuntes completos', 'completa'));
+  if (minuta.transcripcion) s.append(new Option('Transcripción íntegra', 'transcripcion'));
+  seccionesMinuta();
+  ver('minuta');
+}
+
+function seccionesMinuta() {
+  const caja = $('m-secciones');
+  caja.textContent = '';
+  for (const titulo of Minuta.disponibles(minuta, $('m-tipo').value)) {
+    const l = document.createElement('label'), c = document.createElement('input');
+    l.className = 'interruptor'; c.type = 'checkbox'; c.value = titulo; c.checked = !Minuta.INTERNAS.includes(titulo); c.onchange = componerMinuta;
+    l.append(c, ' ' + titulo); caja.append(l);
+  }
+  componerMinuta();
+}
+
+function componerMinuta() {
+  const incluir = Array.from($('m-secciones').querySelectorAll('input:checked'), c => c.value);
+  $('m-texto').value = Minuta.componer(minuta, $('m-tipo').value, incluir);
+}
+
+async function compartirMinuta() {
+  // Sin esperas antes de compartir: iOS solo abre la hoja de compartir como respuesta directa al toque.
+  const archivo = new File([Minuta.pdf($('m-texto').value)], Minuta.nombreArchivo(minuta, $('m-tipo').value), { type: 'application/pdf' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [archivo] })) { await navigator.share({ files: [archivo] }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(archivo); a.download = archivo.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 async function consultarEstados() {
   const r = await pedir('estados', {});
   const mapa = r.reuniones || {};
@@ -326,13 +376,17 @@ async function consultarEstados() {
   const fuera = (r.archivos || []).filter(x => !locales.some(f => f.md5 === x.md5)).map(x => {
     const s = porArchivo[x.nombre] || {};
     return { id: 'r' + x.md5, remoto: true, nombre: s.nombre || x.nombre.replace(/\.\w+$/, ''), inicio: x.fecha, estado: 'subida',
-      etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', drive: enlaceDrive(x.enlace) };
+      etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', drive: enlaceDrive(x.enlace), info: info(s) };
   });
-  localStorage.setItem('remotos', JSON.stringify(fuera));
+  try { localStorage.setItem('remotos', JSON.stringify(fuera)); }
+  catch (e) {          // sin espacio: se guarda todo menos las transcripciones
+    fuera.forEach(f => { f.info.transcripcion = ''; });
+    localStorage.setItem('remotos', JSON.stringify(fuera));
+  }
   for (const f of locales) {
     const s = mapa[f.sha256];
     if (!s) continue;
-    Object.assign(f, { etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
+    Object.assign(f, { info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
     await escribir('grab', f);
   }
 }
@@ -383,6 +437,7 @@ async function pintarDetalle() {
   const f = abierta[0] === 'r' ? remotos().find(x => x.id === abierta) : await leer('grab', abierta);
   if (!f) return;
   $('d-audio').hidden = $('d-acciones').hidden = !!f.remoto;
+  $('d-minuta').hidden = !(f.apuntes || (f.info && f.info.transcripcion));
   $('d-drive').hidden = !f.drive;
   if (f.drive) $('d-drive').href = f.drive;
   $('d-nombre').textContent = f.nombre;
@@ -474,7 +529,7 @@ function ver(v) {
   vista = v;
   if (v !== 'detalle') $('audio').pause();
   document.querySelectorAll('.vista').forEach(s => { s.hidden = s.id !== 'v-' + v; });
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('activa', b.dataset.v === (v === 'detalle' ? 'historial' : v)));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('activa', b.dataset.v === (v === 'detalle' || v === 'minuta' ? 'historial' : v)));
   scrollTo(0, 0);
   if (v === 'historial') pintarLista();
   if (v === 'ajustes') diagnostico();
@@ -520,6 +575,10 @@ async function arrancar() {
   $('importar').onchange = e => { importar(e.target.files[0]); e.target.value = ''; };
   $('actualizar').onclick = actualizar;
   $('volver').onclick = () => ver('historial');
+  $('d-minuta').onclick = abrirMinuta;
+  $('m-volver').onclick = () => ver('detalle');
+  $('m-tipo').onchange = seccionesMinuta;
+  $('m-compartir').onclick = compartirMinuta;
   const a = $('audio');
   $('play').onclick = () => (a.paused ? a.play().catch(() => mostrar('d-msg', 'No se pudo reproducir este audio.')) : a.pause());
   a.onplay = () => { $('play').textContent = 'Pausar'; };
