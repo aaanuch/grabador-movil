@@ -330,13 +330,15 @@ function datosMinuta(f) {
   return Object.assign({}, i, { nombre: f.nombre, inicio: i.inicio || local, duracion_s: i.duracion_s || f.duracion_s || 0, apuntes: f.apuntes || '' });
 }
 
-async function abrirMinuta() {
+async function abrirMinuta(tipo) {
   minuta = datosMinuta(await fichaAbierta());
   const s = $('m-tipo');
   s.textContent = '';
-  if (minuta.apuntes) s.append(new Option('Minuta ejecutiva breve', 'breve'), new Option('Apuntes completos', 'completa'));
+  if (minuta.apuntes) s.append(new Option('PDF reunión completa', 'completa'), new Option('PDF ejecutivo', 'breve'));
   if (minuta.transcripcion) s.append(new Option('Transcripción íntegra', 'transcripcion'));
+  if (minuta.apuntes) s.value = tipo;
   seccionesMinuta();
+  vistaMinuta(false);
   ver('minuta');
 }
 
@@ -345,8 +347,8 @@ function seccionesMinuta() {
   caja.textContent = '';
   for (const titulo of Minuta.disponibles(minuta, $('m-tipo').value)) {
     const l = document.createElement('label'), c = document.createElement('input');
-    l.className = 'interruptor'; c.type = 'checkbox'; c.value = titulo; c.checked = !Minuta.INTERNAS.includes(titulo); c.onchange = componerMinuta;
-    l.append(c, ' ' + titulo); caja.append(l);
+    l.className = 'interruptor'; c.type = 'checkbox'; c.value = titulo; c.checked = true; c.onchange = componerMinuta;
+    l.append(c, ' ' + titulo.replace(/\u200b+$/, '')); caja.append(l);
   }
   componerMinuta();
 }
@@ -354,6 +356,37 @@ function seccionesMinuta() {
 function componerMinuta() {
   const incluir = Array.from($('m-secciones').querySelectorAll('input:checked'), c => c.value);
   $('m-texto').value = Minuta.componer(minuta, $('m-tipo').value, incluir);
+  if (!$('m-vista').hidden) vistaMinuta(true);
+}
+
+/* Vista previa del contenido revisado (títulos, puntos y tabla), sin generar el archivo. */
+function vistaMinuta(mostrar_) {
+  const caja = $('m-vista');
+  caja.textContent = '';
+  caja.hidden = !mostrar_;
+  $('m-texto').hidden = mostrar_;
+  $('m-ver').textContent = mostrar_ ? 'Volver a editar' : 'Vista previa';
+  if (!mostrar_) return;
+  const nuevo = (etiqueta, texto, padre = caja) => {
+    const e = document.createElement(etiqueta);
+    e.textContent = texto.replace(/\*\*(.+?)\*\*/g, '$1');
+    return padre.appendChild(e);
+  };
+  let tabla = null;
+  for (const linea of $('m-texto').value.split('\n')) {
+    const x = linea.trim();
+    if (!x.startsWith('|')) tabla = null;
+    if (!x) continue;
+    if (x.startsWith('# ')) nuevo('h3', x.slice(2));
+    else if (x.startsWith('##')) nuevo('h4', x.replace(/^[#\s]+/, ''));
+    else if (x.startsWith('|')) {
+      const encabezado = !tabla;
+      tabla = tabla || caja.appendChild(document.createElement('table'));
+      const fila = tabla.appendChild(document.createElement('tr'));
+      x.replace(/^\||\|$/g, '').split('|').forEach(c => nuevo(encabezado ? 'th' : 'td', c.trim(), fila));
+    } else if (x.startsWith('- ')) nuevo('p', '• ' + x.slice(2).replace(/^\[ \] /, ''));
+    else nuevo('p', x.replace(/^> /, ''));
+  }
 }
 
 async function compartirMinuta() {
@@ -575,7 +608,9 @@ async function arrancar() {
   $('importar').onchange = e => { importar(e.target.files[0]); e.target.value = ''; };
   $('actualizar').onclick = actualizar;
   $('volver').onclick = () => ver('historial');
-  $('d-minuta').onclick = abrirMinuta;
+  $('d-pdf-completo').onclick = () => abrirMinuta('completa');
+  $('d-pdf-ejecutivo').onclick = () => abrirMinuta('breve');
+  $('m-ver').onclick = () => vistaMinuta($('m-vista').hidden);
   $('m-volver').onclick = () => ver('detalle');
   $('m-tipo').onchange = seccionesMinuta;
   $('m-compartir').onclick = compartirMinuta;

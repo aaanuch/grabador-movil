@@ -60,7 +60,10 @@
     <h1 id="d-nombre"></h1>
     <p id="d-datos" class="suave"></p>
     <p id="d-estado" class="chip"></p>
-    <p><button id="d-minuta" class="boton primario" hidden>Minuta en PDF</button></p>
+    <div id="d-minuta" class="pdfs" hidden>
+      <button id="d-pdf-completo" class="boton primario grande">PDF reunión completa</button>
+      <button id="d-pdf-ejecutivo" class="boton grande">PDF ejecutivo</button>
+    </div>
     <p><a id="d-drive" class="boton" target="_blank" rel="noopener noreferrer" hidden>Abrir el audio en Drive</a></p>
     <div id="d-audio" class="tarjeta">
       <audio id="audio" preload="metadata"></audio>
@@ -84,12 +87,15 @@
 
   <section id="v-minuta" class="vista" hidden>
     <button id="m-volver" class="boton enlace">‹ Volver</button>
-    <h1>Minuta en PDF</h1>
+    <h1>PDF de la reunión</h1>
     <select id="m-tipo" aria-label="Tipo de documento"></select>
     <div id="m-secciones" class="fila"></div>
     <p class="suave">Revisa antes de compartir: borra aquí lo confidencial. Tus apuntes no cambian.</p>
     <textarea id="m-texto" rows="16" aria-label="Contenido del PDF"></textarea>
-    <button id="m-compartir" class="boton primario">Compartir PDF</button>
+    <div id="m-vista" class="tarjeta" hidden></div>
+    <p><button id="m-ver" class="boton grande">Vista previa</button></p>
+    <button id="m-compartir" class="boton primario grande">Compartir o guardar PDF</button>
+    <p class="suave">Se abre el menú del iPhone: WhatsApp, Mail o «Guardar en Archivos». Nada se envía hasta que tú lo hagas.</p>
   </section>
 
   <section id="v-ajustes" class="vista" hidden>

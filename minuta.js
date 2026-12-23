@@ -3,9 +3,9 @@
 'use strict';
 const Minuta = (() => {
   const PENDIENTES = 'Pendientes y alertas';
-  const INTERNAS = ['Aclaraciones confirmadas'];
-  const BREVE = ['Resumen ejecutivo', 'Temas discutidos', 'Decisiones', 'Tareas', PENDIENTES];
-  const TIPOS = { breve: 'Minuta', completa: 'Apuntes', transcripcion: 'Transcripción' };
+  const BREVE = ['Resumen ejecutivo', 'Temas discutidos', 'Cifras relevantes', 'Decisiones', 'Tareas', 'Compromisos',
+    'Fechas importantes', 'Próximos pasos', PENDIENTES];
+  const TIPOS = { breve: 'Ejecutivo', completa: 'Reunión completa', transcripcion: 'Transcripción' };
   const TAREA = /^- (?:\[[ xX]?\] )?(.*?)(?: — responsable: (.*?))?(?: — plazo: (.*))?$/;
 
   function secciones(md) {
@@ -13,7 +13,7 @@ const Minuta = (() => {
     let actual = null;
     for (const linea of md.replace(/\r\n/g, '\n').split('\n')) {
       if (linea.trim() === '---') actual = null;
-      else if (linea.startsWith('## ')) { const t = linea.slice(3).trim(); actual = res[t] || (res[t] = []); }
+      else if (linea.startsWith('## ')) { let t = linea.slice(3).trim(); while (t in res) t += '\u200b'; actual = res[t] = []; }
       else if (actual) actual.push(linea.trimEnd());
     }
     for (const k of Object.keys(res)) if (!res[k].some(x => x.trim())) delete res[k];
@@ -55,13 +55,14 @@ const Minuta = (() => {
     const m = d.apuntes.match(/^\*\*Participantes identificados:\*\*\s*(.+)$/m);
     const participantes = m ? m[1].trim() : d.participantes;
     if (participantes) L.push('Participantes: ' + participantes);
+    L.push(...d.apuntes.split(/\r?\n/).filter(x => x.startsWith('> ')));
     if (tipo === 'transcripcion') return L.concat('', '## Transcripción', d.transcripcion.trim() || '(Sin transcripción)').join('\n') + '\n';
     const s = secciones(d.apuntes);
-    for (const titulo of incluir || disponibles(d, tipo).filter(t => !INTERNAS.includes(t))) {
+    for (const titulo of incluir || disponibles(d, tipo)) {
       let lineas = titulo === PENDIENTES ? [...(s['Preguntas pendientes'] || []), ...(s['Riesgos'] || [])]
         : titulo === 'Temas discutidos' && !(titulo in s) ? d.temas.map(t => '- ' + t) : s[titulo] || [];
       lineas = lineas.filter(x => x.trim());
-      if (lineas.length) L.push('', '## ' + titulo, ...(titulo === 'Tareas' ? tabla(lineas) : lineas));
+      if (lineas.length) L.push('', '## ' + titulo.replace(/\u200b+$/, ''), ...(titulo === 'Tareas' ? tabla(lineas) : lineas));
     }
     return L.join('\n') + '\n';
   }
@@ -146,6 +147,7 @@ const Minuta = (() => {
       if (enTabla && !esFila) y -= 4;
       if (!x) { y -= 4; enTabla = false; continue; }
       if (x.startsWith('# ')) { parrafo(x.slice(2), 17, true, '', 0); y -= 6; }
+      else if (x.startsWith('###')) { asegurar(40); y -= 4; parrafo(x.replace(/^[#\s]+/, ''), 10.5, true, '', 0); y -= 2; }
       else if (x.startsWith('##')) { asegurar(60); y -= 8; parrafo(x.replace(/^[#\s]+/, ''), 12, true, 'azul', 0); y -= 3; }
       else if (esFila) { if (!enTabla) y -= 4; fila(x.replace(/^\||\|$/g, '').split('|').map(c => c.trim()), !enTabla); }
       else if (x.startsWith('- ')) parrafo(x.slice(2).replace(/^\[ \] /, ''), 10, false, '', 14, '•');
@@ -177,5 +179,5 @@ const Minuta = (() => {
     return Uint8Array.from(salida, c => c.charCodeAt(0));
   }
 
-  return { INTERNAS, disponibles, componer, nombreArchivo, pdf };
+  return { disponibles, componer, nombreArchivo, pdf };
 })();
