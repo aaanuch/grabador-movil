@@ -319,7 +319,7 @@ function remotos() {
 const enlaceDrive = u => (/^https:\/\/(drive|docs)\.google\.com\//.test(u || '') ? u : '');
 
 const info = s => ({ inicio: s.inicio || '', duracion_s: s.duracion_s || 0, proyecto: s.proyecto || '', temas: s.temas || [],
-  participantes: s.participantes || '', transcripcion: s.transcripcion || '' });
+  participantes: s.participantes || '', transcripcion: s.transcripcion || '', nube: !!s.nube });
 
 /* ---------- minuta en PDF ---------- */
 let minuta = null;
@@ -594,7 +594,9 @@ async function pintarDetalle() {
   if (f.drive) $('d-drive').href = f.drive;
   $('d-nombre').textContent = titulo(f);
   const datos = [];
-  const real = f.remoto ? f.inicio && !(f.aprox && f.subida) : true;
+  const esSubida = f.remoto && f.subida && Math.abs(new Date(f.inicio) - new Date(f.subida)) < 5000;   // la nube aún publica la hora de subida
+  if (esSubida) datos.push('Hora de grabación: no disponible (se corrige en Windows)');
+  const real = f.remoto ? f.inicio && !esSubida && !(f.aprox && f.subida) : true;
   if (real) datos.push(`Grabada: ${fechaDe(f, true)}${f.aprox ? ' (aprox.)' : ''}`);
   if (f.subida) datos.push('Subida a Drive: ' + fechaDe({ inicio: f.subida }, true));
   if (f.duracion_s) datos.push('Duración: ' + Minuta.duracion(f.duracion_s));
@@ -630,6 +632,11 @@ async function pintarNotion(f) {
   $('d-notion').hidden = !(f.clave && f.etapa === 'apuntes');
   if ($('d-notion').hidden || guardando) return;
   const s = $('d-proyecto');
+  const lineas = (f.apuntes || '').split('\n').filter(x => x.trim()).length;
+  mostrar('d-version', `Se guardarán los apuntes completos de esta reunión (${lineas} líneas). La transcripción y el audio no van a Notion.` +
+    (f.info && !f.info.nube ? ' Ojo: estos apuntes vienen de Windows y desde aquí podría guardarse la versión de la nube; guárdala desde Windows.' : ''));
+  if (s.dataset.de !== f.id) { $('d-previa').hidden = true; $('d-guardar').textContent = 'Ver vista previa'; }
+  $('d-previa').textContent = `${titulo(f)}\n\n${f.apuntes || ''}`.replace(/^#+ /gm, '').replace(/\*\*/g, '');
   if (s.dataset.de !== f.id) mostrar('d-notion-msg', '');
   const llenar = lista => {
     const elegido = s.dataset.de === f.id && s.options.length ? s.value : proyecto(f) || '';
@@ -639,24 +646,45 @@ async function pintarNotion(f) {
     s.dataset.de = f.id;
   };
   llenar(lista_('proyectosNotion'));
+  pintarAreas();
   if (s.dataset.pedido) return;
   s.dataset.pedido = 'si';
   try {
     const r = await pedir('notion_proyectos', {});
     localStorage.setItem('proyectosNotion', JSON.stringify(r.proyectos || []));
+    localStorage.setItem('areasNotion', JSON.stringify(r.areas || []));
+    pintarAreas();
     if (abierta === f.id && !guardando) llenar(r.proyectos || []);
   } catch (e) { s.dataset.pedido = ''; if (abierta === f.id) mostrar('d-notion-msg', e.message); }
+}
+
+/* Áreas («Proyecto · Área») tal como existen en Notion. Si no hay, no se muestra nada. */
+function pintarAreas() {
+  const caja = $('d-areas'), elegido = $('d-proyecto').value;
+  const marcadas = new Set([...caja.querySelectorAll('input:checked')].map(x => x.value));
+  const areas = lista_('areasNotion').filter(x => elegido && x.startsWith(elegido + ' · '));
+  caja.textContent = '';
+  caja.hidden = !areas.length;
+  areas.forEach(x => {
+    const l = document.createElement('label'), c = document.createElement('input');
+    c.type = 'checkbox'; c.value = x; c.checked = marcadas.has(x);
+    l.append(c, ' ' + x.slice(elegido.length + 3));
+    caja.append(l);
+  });
 }
 
 async function guardarNotion() {
   const id = abierta, f = await fichaAbierta(), destino = $('d-proyecto').value;
   if (guardando || !f || !f.clave) return;
-  if (!confirm(`¿Guardar «${titulo(f)}» en tu Historial de reuniones de Notion?\n\nProyecto: ${destino || 'sin proyecto'}`)) return;
+  if ($('d-previa').hidden) { $('d-previa').hidden = false; $('d-guardar').textContent = 'Confirmar y guardar'; return; }
+  const areas = [...$('d-areas').querySelectorAll('input:checked')].map(x => x.value);
+  if (!confirm(`¿Guardar «${titulo(f)}» en Notion › Proyectos personales › Historial de reuniones?\n\nProyecto: ${destino || 'sin proyecto'}` +
+    (areas.length ? `\nÁreas: ${areas.join(', ')}` : ''))) return;
   guardando = true;
   $('d-guardar').disabled = true;
   mostrar('d-notion-msg', 'Guardando en Notion…');
   let aviso = '';
-  try { await pedir('notion', { id: f.clave, proyecto: destino, nombre: titulo(f) }); }
+  try { await pedir('notion', { id: f.clave, proyecto: destino, areas, nombre: titulo(f) }); }
   catch (e) { aviso = 'No se guardó: ' + e.message; }
   guardando = false;
   $('d-guardar').disabled = false;
@@ -678,8 +706,18 @@ function saltar(segundos) {
 async function renombrarAbierta() {
   if (abierta[0] === 'r') {
     const remota = await fichaAbierta();
-    const n = limpiar(prompt('Nombre en este teléfono (en el computador se cambia en su Historial)', titulo(remota)) || '');
-    if (n) { const todos = nombres(); todos[abierta] = { n: n.slice(0, 100), de: remota.nombre }; localStorage.setItem('nombres', JSON.stringify(todos)); pintarDetalle(); }
+    const n = limpiar(prompt('Nombre de la reunión', titulo(remota)) || '').slice(0, 100);
+    if (!n) return;
+    const id = abierta, todos = nombres();
+    todos[id] = { n, de: remota.nombre };
+    localStorage.setItem('nombres', JSON.stringify(todos));
+    await pintarDetalle();
+    let compartido = false;
+    if (remota.clave) {
+      try { compartido = (await pedir('renombrar', { id: remota.clave, nombre: n })).estado === 'ok'; } catch (e) { /* script anterior o sin conexión */ }
+    }
+    if (compartido) await consultarEstados().catch(() => {});
+    alert(compartido ? 'Nombre cambiado en todos tus dispositivos.' : 'Nombre cambiado solo en este dispositivo. Para todos, renombra en Windows.');
     return;
   }
   const f = await leer('grab', abierta);
@@ -938,6 +976,7 @@ async function arrancar() {
   $('adelante').onclick = () => saltar(a.currentTime + 10);
   $('subir').onclick = () => subir(abierta);
   $('d-guardar').onclick = guardarNotion;
+  $('d-proyecto').onchange = pintarAreas;
   $('renombrar').onclick = renombrarAbierta;
   $('compartir').onclick = compartir;
   $('borrar').onclick = borrar;

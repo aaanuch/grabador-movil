@@ -89,3 +89,5 @@ ol { padding-left: 22px; line-height: 1.7; }
 #filtro { margin: 8px 0; }
 .transcripcion { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .92rem; max-height: 60vh; overflow-y: auto; }
 @media (min-width: 800px) { main { max-width: 720px; } }
+
+.previa { max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .9rem; border: 1px solid #cfd5df; border-radius: 8px; padding: 10px; }
