@@ -336,7 +336,7 @@ async function abrirMinuta(tipo) {
   const s = $('m-tipo');
   s.textContent = '';
   if (minuta.apuntes) s.append(new Option('PDF reunión completa', 'completa'), new Option('PDF ejecutivo', 'breve'));
-  if (minuta.transcripcion) s.append(new Option('Transcripción íntegra', 'transcripcion'));
+  if (minuta.transcripcion) s.append(new Option('Minuta bruta (sin Claude)', 'transcripcion'));
   if (minuta.apuntes) s.value = tipo;
   editando = false;
   seccionesMinuta();
@@ -614,6 +614,7 @@ async function pintarDetalle() {
   $('d-apuntes').hidden = !f.apuntes;
   const dicho = (f.info && f.info.transcripcion) || '';
   $('d-trans').hidden = !dicho;
+  $('d-pdf-bruta').hidden = !dicho;
   $('d-trans-texto').textContent = dicho;
   pintarDocumento($('d-texto'), lineasDe(f.apuntes || ''), false);
   const enlace = /^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(f.enlace || '') ? f.enlace : '';
@@ -909,6 +910,7 @@ async function arrancar() {
   $('volver').onclick = () => ver('historial');
   $('d-pdf-completo').onclick = () => abrirMinuta('completa');
   $('d-pdf-ejecutivo').onclick = () => abrirMinuta('breve');
+  $('d-pdf-bruta').onclick = () => abrirMinuta('transcripcion');
   $('m-ver').onclick = () => { editando = !editando; pintarMinuta(); };
   $('buscar').oninput = pintarLista;
   $('sin-pruebas').checked = localStorage.getItem('sinPruebas') === 'si';
