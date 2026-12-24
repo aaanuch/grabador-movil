@@ -70,7 +70,11 @@
       <button id="d-pdf-ejecutivo" class="boton grande">PDF ejecutivo</button>
     </div>
     <p><button id="d-pdf-bruta" class="boton" hidden>PDF minuta bruta (sin Claude)</button></p>
-    <div id="d-temas" class="tarjeta" hidden><p>Minutas por temática</p><div id="d-temas-lista" class="fila"></div></div>
+    <div id="d-temas" class="tarjeta" hidden><p>Minutas por temática</p><div id="d-temas-lista" class="fila"></div>
+      <div id="d-temas-elegir" hidden></div>
+      <button id="d-temas-generar" class="boton primario" hidden>Generar las marcadas</button>
+      <button id="d-temas-pedir" class="boton" hidden>Generar minutas por temática</button>
+      <p id="d-temas-msg" class="gris" hidden></p></div>
     <p><a id="d-drive" class="boton" target="_blank" rel="noopener noreferrer" hidden>Escuchar el audio en Drive</a></p>
     <div id="d-audio" class="tarjeta">
       <audio id="audio" preload="metadata"></audio>

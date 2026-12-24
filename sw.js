@@ -1,5 +1,5 @@
 /* Permite abrir la app sin internet. Primero intenta la red (para recibir actualizaciones) y si no, usa la copia. */
-const COPIA = 'grabador-v20';
+const COPIA = 'grabador-v21';
 const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'config.js', 'app.js', 'md5.js', 'minuta.js', 'manifest.webmanifest', 'icono-180.png', 'icono-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(COPIA).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())));

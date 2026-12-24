@@ -319,7 +319,8 @@ function remotos() {
 const enlaceDrive = u => (/^https:\/\/(drive|docs)\.google\.com\//.test(u || '') ? u : '');
 
 const info = s => ({ inicio: s.inicio || '', duracion_s: s.duracion_s || 0, proyecto: s.proyecto || '', temas: s.temas || [],
-  participantes: s.participantes || '', transcripcion: s.transcripcion || '', nube: !!s.nube, minutas: s.minutas || [] });
+  participantes: s.participantes || '', transcripcion: s.transcripcion || '', nube: !!s.nube, minutas: s.minutas || [],
+  temasMinutas: s.temas_minutas || [], temasEn: s.temas_minutas_modificado || '', minutasProceso: s.minutas_proceso || null });
 
 /* ---------- minuta en PDF ---------- */
 let minuta = null;
@@ -331,11 +332,20 @@ function datosMinuta(f) {
   return Object.assign({}, i, { nombre: titulo(f), inicio: i.inicio || local, duracion_s: i.duracion_s || f.duracion_s || 0, apuntes: f.apuntes || '' });
 }
 
+/* La nube y Windows publican la minuta sin encabezado: aquí se arma con el nombre y la fecha actuales de la reunión. */
+function conEncabezado(m) {
+  if (/^# /.test(m.texto)) return m.texto;
+  const d = new Date(minuta.inicio), area = m.area ? ' · Área: ' + m.area.split(' · ').slice(1).join(' · ') : '';
+  return [`# ${m.titulo}`, m.proyecto ? `Proyecto: ${m.proyecto}${area}` : null,
+    `Reunión: ${minuta.nombre} · ${dos(d.getDate())}-${dos(d.getMonth() + 1)}-${d.getFullYear()} ${dos(d.getHours())}:${dos(d.getMinutes())}`, '', m.texto]
+    .filter(x => x !== null).join('\n');
+}
+
 async function abrirMinuta(tipo, tema) {
   minuta = datosMinuta(await fichaAbierta());
   const s = $('m-tipo');
   s.textContent = '';
-  if (tema) { Object.assign(minuta, { nombre: tema.titulo, tema }); s.append(new Option('Minuta temática', 'tema')); }
+  if (tema) { Object.assign(minuta, { tema: Object.assign({}, tema, { texto: conEncabezado(tema) }), nombre: tema.titulo }); s.append(new Option('Minuta temática', 'tema')); }
   else if (minuta.apuntes) s.append(new Option('PDF reunión completa', 'completa'), new Option('PDF ejecutivo', 'breve'));
   if (!tema && minuta.transcripcion) s.append(new Option('Minuta bruta (sin Claude)', 'transcripcion'));
   if (!tema && minuta.apuntes) s.value = tipo;
@@ -470,6 +480,7 @@ async function enviarNombresPendientes(lista) {
 async function consultarEstados() {
   const r = await pedir('estados', {});
   const mapa = r.reuniones || {};
+  localStorage.setItem('minutasNube', r.minutas_nube ? 'si' : '');   // el botón aparece cuando el script nuevo está instalado
   const locales = await fichas();
   llegados = r.archivos || [];
   const porArchivo = {};
@@ -634,20 +645,7 @@ async function pintarDetalle() {
   $('d-audio').hidden = !!f.remoto;
   $('compartir').hidden = $('borrar').hidden = !!f.remoto;
   $('d-minuta').hidden = !(f.apuntes || (f.info && f.info.transcripcion));
-  const temas = (f.info && f.info.minutas) || [];
-  $('d-temas').hidden = !temas.length;
-  $('d-temas-lista').textContent = '';
-  temas.forEach(m => {
-    const b = document.createElement('button');
-    b.className = 'boton'; b.textContent = m.titulo + ' · PDF y compartir';
-    b.onclick = () => abrirMinuta('tema', m);
-    $('d-temas-lista').append(b);
-    if (/^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(m.enlace || '')) {
-      const a = document.createElement('a');
-      a.className = 'boton enlace'; a.href = m.enlace; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Abrir en Notion';
-      $('d-temas-lista').append(a);
-    }
-  });
+  pintarTematicas(f);
   $('d-drive').hidden = !f.drive;
   if (f.drive) $('d-drive').href = f.drive;
   $('d-nombre').textContent = titulo(f);
@@ -681,6 +679,83 @@ async function pintarDetalle() {
   $('d-enlace').hidden = !enlace;
   if (enlace) $('d-enlace').href = enlace;
   pintarNotion(f);
+}
+
+/* ---------- minutas por temática: se piden aquí y se redactan en la nube ---------- */
+const nubeHaceMinutas = () => localStorage.getItem('minutasNube') === 'si';
+let temasPintados = '';
+
+function pintarTematicas(f) {
+  const i = f.info || info({}), lista = (i.minutas || []).filter(m => !m.descartada), p = i.minutasProceso || {};
+  const enCurso = p.estado === 'en_cola' || p.estado === 'procesando';
+  const puede = nubeHaceMinutas() && !!(f.comun || f.sha256) && !!(f.apuntes || i.transcripcion);
+  $('d-temas').hidden = !(lista.length || puede);
+  $('d-temas-lista').textContent = '';
+  lista.forEach(m => {
+    const b = document.createElement('button');
+    b.className = 'boton'; b.textContent = m.titulo + ' · PDF y compartir';
+    b.onclick = () => abrirMinuta('tema', m);
+    $('d-temas-lista').append(b);
+    const url = m.notion_url || m.enlace || '';
+    if (/^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(url)) {
+      const a = document.createElement('a');
+      a.className = 'boton enlace'; a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Abrir en Notion';
+      $('d-temas-lista').append(a);
+    }
+  });
+  const temas = puede ? i.temasMinutas || [] : [];
+  $('d-temas-pedir').hidden = !puede || enCurso;
+  $('d-temas-pedir').textContent = temas.length ? 'Volver a proponer temas' : 'Generar minutas por temática';
+  $('d-temas-generar').hidden = !temas.length || enCurso;
+  $('d-temas-elegir').hidden = !temas.length || enCurso;
+  const firma = f.id + i.temasEn;
+  if (firma !== temasPintados) { temasPintados = firma; pintarTemas(temas); mostrar('d-temas-msg', ''); }   // no pisa lo que estás marcando
+  if (enCurso) mostrar('d-temas-msg', (p.fase === 'temas' ? 'Buscando temas' : 'Redactando minutas') + ' en la nube. Puede tardar unos minutos; puedes cerrar la app.');
+  else if (p.estado === 'error') mostrar('d-temas-msg', p.mensaje || 'No se pudo en la nube. Puedes generarlas desde el computador.');
+}
+
+function pintarTemas(temas) {
+  const caja = $('d-temas-elegir'), proyectos = lista_('proyectosNotion'), areas = lista_('areasNotion');
+  caja.textContent = '';
+  temas.forEach(t => {
+    const bloque = document.createElement('div'), marca = document.createElement('label'), c = document.createElement('input'),
+      titulo = document.createElement('input'), s = document.createElement('select'), nota = document.createElement('p');
+    bloque.className = 'tema';
+    c.type = 'checkbox'; c.checked = t.incluir !== false; marca.className = 'interruptor';
+    marca.append(c, ' Incluir' + (t.informal ? ' (conversación informal)' : ''));
+    titulo.type = 'text'; titulo.value = t.titulo;
+    const actual = t.area || t.proyecto || '';
+    const opciones = [...new Set([...proyectos, ...areas, actual].filter(Boolean))].sort();
+    s.append(new Option('Sin proyecto', ''), ...opciones.map(x => new Option(x, x)));
+    s.value = actual;
+    nota.textContent = t.de_que_trata || '';
+    bloque.append(marca, titulo, nota, s);
+    bloque.leer = () => {
+      const partes = s.value.split(' · ');
+      return { titulo: titulo.value.trim() || t.titulo, de_que_trata: t.de_que_trata || '', proyecto: partes[0], area: partes.length > 1 ? s.value : '',
+        informal: !!t.informal, incluir: c.checked };
+    };
+    caja.append(bloque);
+  });
+}
+
+async function pedirMinutas(fase) {
+  const f = await fichaAbierta();
+  if (!f) return;
+  const temas = fase === 'generar' ? [...$('d-temas-elegir').children].map(x => x.leer()) : undefined;
+  if (temas && !temas.some(t => t.incluir)) { mostrar('d-temas-msg', 'Marca al menos un tema.'); return; }
+  $('d-temas-pedir').disabled = $('d-temas-generar').disabled = true;
+  mostrar('d-temas-msg', 'Enviando a la nube…');
+  try {
+    await pedir('minutas', { id: f.comun || f.sha256, fase, temas });
+    if (!lista_('proyectosNotion').length) {
+      const r = await pedir('notion_proyectos', {}).catch(() => null);
+      if (r) { localStorage.setItem('proyectosNotion', JSON.stringify(r.proyectos || [])); localStorage.setItem('areasNotion', JSON.stringify(r.areas || [])); }
+    }
+    mostrar('d-temas-msg', 'Pedido recibido. El resultado aparecerá aquí; puede tardar unos minutos.');
+    await consultarEstados().catch(() => {});
+  } catch (e) { mostrar('d-temas-msg', 'No se pudo pedir: ' + e.message); }
+  $('d-temas-pedir').disabled = $('d-temas-generar').disabled = false;
 }
 
 /* ---------- guardar en Notion (solo al tocar el botón) ---------- */
@@ -1111,6 +1186,8 @@ async function arrancar() {
   $('m-tipo').onchange = seccionesMinuta;
   $('m-compartir').onclick = compartirMinuta;
   $('m-descargar').onclick = () => bajar(archivoPdf());
+  $('d-temas-pedir').onclick = () => pedirMinutas('temas');
+  $('d-temas-generar').onclick = () => pedirMinutas('generar');
   const a = $('audio');
   $('play').onclick = () => (a.paused ? a.play().catch(() => mostrar('d-msg', 'No se pudo reproducir este audio.')) : a.pause());
   a.onplay = () => { $('play').textContent = 'Pausar'; };
