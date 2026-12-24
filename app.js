@@ -421,15 +421,22 @@ function pintarDocumento(caja, ls, editable) {
   });
 }
 
-async function compartirMinuta() {
-  // Sin esperas antes de compartir: iOS solo abre la hoja de compartir como respuesta directa al toque.
-  const archivo = new File([Minuta.pdf(textoDe(lineas), $('m-tipo').value, minuta.nombre)], Minuta.nombreArchivo(minuta, $('m-tipo').value), { type: 'application/pdf' });
-  try {
-    if (navigator.canShare && navigator.canShare({ files: [archivo] })) { await navigator.share({ files: [archivo] }); return; }
-  } catch (e) { if (e.name === 'AbortError') return; }
+const archivoPdf = () => new File([Minuta.pdf(textoDe(lineas), $('m-tipo').value, minuta.nombre)], Minuta.nombreArchivo(minuta, $('m-tipo').value), { type: 'application/pdf' });
+
+function bajar(archivo) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(archivo); a.download = archivo.name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function compartirMinuta() {
+  // Sin esperas antes de compartir: iOS solo abre la hoja de compartir como respuesta directa al toque.
+  const archivo = archivoPdf();
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [archivo] })) { await navigator.share({ files: [archivo] }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  bajar(archivo);
+  alert('Este navegador no comparte archivos directamente. El PDF se descargó: adjúntalo en WhatsApp o en tu correo.');
 }
 
 /* El título y la hora que encabezan los apuntes son copias: se muestran siempre los datos actuales de la reunión. */
@@ -1103,6 +1110,7 @@ async function arrancar() {
   $('m-volver').onclick = () => ver('detalle');
   $('m-tipo').onchange = seccionesMinuta;
   $('m-compartir').onclick = compartirMinuta;
+  $('m-descargar').onclick = () => bajar(archivoPdf());
   const a = $('audio');
   $('play').onclick = () => (a.paused ? a.play().catch(() => mostrar('d-msg', 'No se pudo reproducir este audio.')) : a.pause());
   a.onplay = () => { $('play').textContent = 'Pausar'; };
