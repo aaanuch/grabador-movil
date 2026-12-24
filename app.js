@@ -430,6 +430,34 @@ async function compartirMinuta() {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+/* El título y la hora que encabezan los apuntes son copias: se muestran siempre los datos actuales de la reunión. */
+function alDia(texto, nombre, inicio) {
+  const l = String(texto || '').split('\n');
+  if (!nombre || !l[0].startsWith('# ')) return texto || '';
+  l[0] = '# ' + nombre;
+  const d = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(inicio || '');
+  if (d && /^\*(\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4}) \d{2}:\d{2}\*\r?$/.test(l[1] || '')) l[1] = `*${d[3]}-${d[2]}-${d[1]} ${d[4]}*`;
+  return l.join('\n');
+}
+
+/* Un nombre escrito en este teléfono que Drive aún no tiene se envía una vez; si allá ya hay uno distinto, se descarta. */
+async function enviarNombresPendientes(lista) {
+  const todos = nombres();
+  for (const f of lista) {
+    const p = todos[f.id];
+    if (p === undefined || !f.comun) continue;
+    const texto = typeof p === 'string' ? p : p.n;
+    const sinCambiosAlla = typeof p === 'string' ? !!f.archivo && comparable(f.nombre) === comparable(f.archivo) : p.de === f.nombre;
+    if (sinCambiosAlla && texto !== f.nombre) {
+      try { if ((await pedir('renombrar', { id: f.comun, nombre: texto })).estado !== 'ok') continue; }
+      catch (e) { continue; }                       // sin conexión: se reintenta en la próxima consulta
+      f.nombre = texto;
+    }
+    delete todos[f.id];
+  }
+  localStorage.setItem('nombres', JSON.stringify(todos));
+}
+
 async function consultarEstados() {
   const r = await pedir('estados', {});
   const mapa = r.reuniones || {};
@@ -444,10 +472,12 @@ async function consultarEstados() {
   const fuera = (r.archivos || []).filter(x => !locales.some(f => f.md5 === x.md5)).map(x => {
     const clave = porArchivo[x.nombre], s = mapa[clave] || {};
     if (clave) vistas.add(clave);
-    return ficha('r' + x.md5, s, { nombre: s.nombre || x.nombre.replace(/\.\w+$/, ''), inicio: s.inicio || x.fecha, subida: x.fecha,
+    return ficha('r' + x.md5, s, { nombre: s.nombre || x.nombre.replace(/\.\w+$/, ''), inicio: s.inicio || x.fecha, subida: x.fecha, archivo: x.nombre,
       aprox: !s.inicio || !!s.inicio_aprox, respaldada: true, drive: enlaceDrive(x.enlace) }, clave);
   });
   Object.keys(mapa).filter(k => !vistas.has(k) && mapa[k].aparato).forEach(k => fuera.push(ficha('r' + k, mapa[k], {}, k)));
+  await enviarNombresPendientes(fuera);
+  fuera.forEach(f => { f.apuntes = alDia(f.apuntes, f.comun && titulo(f), f.inicio); });
   try { localStorage.setItem('remotos', JSON.stringify(fuera)); }
   catch (e) {          // sin espacio: se guarda todo menos las transcripciones
     fuera.forEach(f => { f.info.transcripcion = ''; });
@@ -456,7 +486,12 @@ async function consultarEstados() {
   for (const f of locales) {
     const s = mapa[f.sha256];
     if (!s) continue;
-    Object.assign(f, { comun: f.sha256, clave: s.nube ? f.sha256 : '', proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
+    if (f.renombrada && s.nombre && f.nombreAntes === s.nombre) {
+      try { if ((await pedir('renombrar', { id: f.sha256, nombre: f.nombre })).estado === 'ok') s.nombre = f.nombre; } catch (e) { continue; }
+    }
+    if (s.nombre) f.renombrada = false;
+    Object.assign(f, { comun: f.sha256, clave: s.nube ? f.sha256 : '', proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: s.nombre || f.nombre, estado: 'subida' });
+    f.apuntes = alDia(f.apuntes, f.nombre, s.inicio);
     await escribir('grab', f);
   }
   conciliar();
@@ -484,7 +519,7 @@ const marcas = () => { try { return JSON.parse(localStorage.getItem('pruebas') |
 const esPrueba = f => { const m = marcas()[f.id]; return m === undefined ? /\b(prueba|test|ficticio)/i.test(f.nombre + ' ' + titulo(f)) : m; };
 
 function titulo(f) {
-  const propio = nombres()[f.id];
+  const propio = f.comun ? null : nombres()[f.id];     // con la reunión ya registrada manda el nombre compartido
   if (typeof propio === 'string') return propio;
   if (propio && propio.de === f.nombre) return propio.n;      // si en el computador se renombró, manda el nombre nuevo
   const limpio = f.nombre.replace(/^\d{4}-\d{2}-\d{2}([ _T]+\d{2}[.:h-]?\d{2})?[ _-]*/, '').trim();
@@ -723,6 +758,7 @@ async function renombrarAbierta() {
   const f = await leer('grab', abierta);
   const nuevo = limpiar(prompt('Nuevo nombre', f.nombre) || '');
   if (!nuevo) return;
+  if (!f.renombrada) f.nombreAntes = f.nombre;
   f.nombre = nuevo.slice(0, 100);
   f.renombrada = true;
   if (f.comun) {
@@ -1084,6 +1120,7 @@ async function arrancar() {
   prepararGoogle();
   if (!esIOS) pantallaDelComputador();
   await abrirEnlazada();
+  if (ajustes.url && ajustes.clave && navigator.onLine) consultarEstados().then(refrescar, () => {});
 }
 
 /* En un computador no se graba: se entra al Historial. Sin conexión, se pide una vez y la reunión elegida queda esperando. */
