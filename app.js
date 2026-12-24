@@ -440,7 +440,7 @@ async function consultarEstados() {
   const vistas = new Set(locales.map(f => f.sha256));
   const ficha = (id, s, extra, k) => Object.assign({ id, remoto: true, nombre: s.nombre || '', inicio: s.inicio || '', estado: 'subida',
     etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', drive: enlaceDrive(s.drive), aparato: s.aparato || 'iphone',
-    respaldada: s.respaldada !== false, clave: s.nube ? k : '', proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, aprox: !!s.inicio_aprox, duracion_s: s.duracion_s || 0, info: info(s) }, extra);
+    respaldada: s.respaldada !== false, clave: s.nube ? k : '', comun: k || '', proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, aprox: !!s.inicio_aprox, duracion_s: s.duracion_s || 0, info: info(s) }, extra);
   const fuera = (r.archivos || []).filter(x => !locales.some(f => f.md5 === x.md5)).map(x => {
     const clave = porArchivo[x.nombre], s = mapa[clave] || {};
     if (clave) vistas.add(clave);
@@ -456,7 +456,7 @@ async function consultarEstados() {
   for (const f of locales) {
     const s = mapa[f.sha256];
     if (!s) continue;
-    Object.assign(f, { clave: s.nube ? f.sha256 : '', proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
+    Object.assign(f, { comun: f.sha256, clave: s.nube ? f.sha256 : '', proceso: s.proceso, desde: s.proceso_desde, fallo: s.fallo, proyectoNotion: s.proyecto || '', info: info(s), etapa: s.etapa, apuntes: s.apuntes || '', enlace: s.enlace || '', nombre: f.renombrada ? f.nombre : s.nombre || f.nombre, estado: 'subida' });
     await escribir('grab', f);
   }
   conciliar();
@@ -633,8 +633,7 @@ async function pintarNotion(f) {
   if ($('d-notion').hidden || guardando) return;
   const s = $('d-proyecto');
   const lineas = (f.apuntes || '').split('\n').filter(x => x.trim()).length;
-  mostrar('d-version', `Se guardarán los apuntes completos de esta reunión (${lineas} líneas). La transcripción y el audio no van a Notion.` +
-    (f.info && !f.info.nube ? ' Ojo: estos apuntes vienen de Windows y desde aquí podría guardarse la versión de la nube; guárdala desde Windows.' : ''));
+  mostrar('d-version', `Se guardarán los apuntes completos de esta reunión (${lineas} líneas). La transcripción y el audio no van a Notion.`);
   if (s.dataset.de !== f.id) { $('d-previa').hidden = true; $('d-guardar').textContent = 'Ver vista previa'; }
   $('d-previa').textContent = `${titulo(f)}\n\n${f.apuntes || ''}`.replace(/^#+ /gm, '').replace(/\*\*/g, '');
   if (s.dataset.de !== f.id) mostrar('d-notion-msg', '');
@@ -713,18 +712,23 @@ async function renombrarAbierta() {
     localStorage.setItem('nombres', JSON.stringify(todos));
     await pintarDetalle();
     let compartido = false;
-    if (remota.clave) {
-      try { compartido = (await pedir('renombrar', { id: remota.clave, nombre: n })).estado === 'ok'; } catch (e) { /* script anterior o sin conexión */ }
+    let aviso = '';
+    if (remota.comun) {
+      try { const r = await pedir('renombrar', { id: remota.comun, nombre: n }); compartido = r.estado === 'ok'; aviso = r.aviso || ''; } catch (e) { /* sin conexión */ }
     }
-    if (compartido) await consultarEstados().catch(() => {});
-    alert(compartido ? 'Nombre cambiado en todos tus dispositivos.' : 'Nombre cambiado solo en este dispositivo. Para todos, renombra en Windows.');
+    if (compartido) { delete todos[id]; localStorage.setItem('nombres', JSON.stringify(todos)); await consultarEstados().catch(() => {}); await pintarDetalle(); }
+    alert(aviso || (compartido ? 'Nombre cambiado en todos tus dispositivos.' : 'Nombre cambiado solo en este dispositivo. Vuelve a intentarlo con conexión.'));
     return;
   }
   const f = await leer('grab', abierta);
-  const nuevo = limpiar(prompt(f.estado === 'subida' ? 'Nuevo nombre (solo en el teléfono; en el computador cámbialo en su Historial)' : 'Nuevo nombre', f.nombre) || '');
+  const nuevo = limpiar(prompt('Nuevo nombre', f.nombre) || '');
   if (!nuevo) return;
   f.nombre = nuevo.slice(0, 100);
   f.renombrada = true;
+  if (f.comun) {
+    try { if ((await pedir('renombrar', { id: f.comun, nombre: f.nombre })).estado === 'ok') f.renombrada = false; }
+    catch (e) { alert('Nombre cambiado solo en este dispositivo. Vuelve a intentarlo con conexión.'); }
+  }
   await escribir('grab', f);
   pintarDetalle();
 }
