@@ -810,6 +810,10 @@ async function probar() {
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) { $('conexion').textContent = 'La dirección debe empezar con https://script.google.com/macros/s/ y terminar en /exec.'; return; }
   localStorage.setItem('url', url); localStorage.setItem('clave', $('clave').value.trim());
   $('conexion').textContent = 'Probando…';
+  await conectar();
+}
+
+async function conectar() {
   try {
     await pedir('estados', {}); $('conexion').textContent = 'Conectado ✓'; $('sin-conexion').hidden = true; reintentar();
     await recordarConexion();
@@ -818,6 +822,41 @@ async function probar() {
   }
   catch (e) { $('conexion').textContent = 'No conecta: ' + e.message; }
   diagnostico();
+}
+
+/* «Entrar con Google»: Google entrega un comprobante de identidad, el script lo verifica y recién entonces
+   devuelve la clave. El comprobante solo se envía a la dirección fija de config.js. No se usa en el iPhone. */
+function prepararGoogle() {
+  const c = window.GOOGLE || {};
+  if (esIOS || !c.cliente || !c.script) return;
+  $('g-caja').hidden = false;
+  $('manual').open = false;
+  if (ajustes.url && ajustes.clave) return;
+  const iniciarBoton = () => {
+    google.accounts.id.initialize({ client_id: c.cliente, callback: r => entrarConGoogle(r.credential), auto_select: true });
+    google.accounts.id.renderButton($('g-boton'), { theme: 'filled_blue', size: 'large', text: 'signin_with', locale: 'es' });
+    google.accounts.id.prompt();
+  };
+  if (window.google && google.accounts) return iniciarBoton();
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.onload = iniciarBoton;
+  s.onerror = () => { $('conexion').textContent = 'No se pudo cargar Google. Usa la conexión manual.'; $('manual').open = true; };
+  document.head.append(s);
+}
+
+async function entrarConGoogle(idToken) {
+  const url = window.GOOGLE.script;
+  $('conexion').textContent = 'Verificando tu cuenta…';
+  try {
+    const r = await fetch(url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ accion: 'entrar', idToken }) });
+    const j = await r.json();
+    if (j.estado !== 'ok' || !j.clave) throw new Error(j.mensaje || 'Sin respuesta del script.');
+    localStorage.setItem('url', url); localStorage.setItem('clave', j.clave);
+    $('url').value = url; $('clave').value = j.clave;
+  } catch (e) { $('conexion').textContent = 'No se pudo entrar: ' + e.message; $('manual').open = true; return; }
+  await conectar();
 }
 
 /* La conexión se puede guardar en el administrador de contraseñas del navegador (cifrado, ligado a tu cuenta).
@@ -840,6 +879,7 @@ async function recuperarConexion() {
 async function olvidarConexion() {
   if (!confirm('¿Quitar la conexión y el historial descargado de este navegador? Tus reuniones siguen en Drive.')) return;
   ['url', 'clave', 'remotos', 'proyectosNotion', 'areasNotion'].forEach(k => localStorage.removeItem(k));
+  if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
   if (navigator.credentials && navigator.credentials.preventSilentAccess) await navigator.credentials.preventSilentAccess().catch(() => {});
   location.replace(location.pathname);
 }
@@ -1041,6 +1081,7 @@ async function arrancar() {
   $('sin-conexion').hidden = !!(ajustes.url && ajustes.clave);
   trasFinalizar();
   await recuperarConexion();
+  prepararGoogle();
   if (!esIOS) pantallaDelComputador();
   await abrirEnlazada();
 }

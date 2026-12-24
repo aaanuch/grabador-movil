@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; media-src 'self' blob:; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; media-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Grabador">
@@ -120,11 +120,18 @@
     <h1>Ajustes</h1>
     <div class="tarjeta">
       <h2>Conexión con Drive</h2>
+      <div id="g-caja" hidden>
+        <div id="g-boton"></div>
+        <p class="suave">Entra con la cuenta de Google dueña de tus reuniones. Ninguna otra tiene acceso.</p>
+      </div>
+      <details id="manual" open>
+      <summary>Conexión manual (respaldo)</summary>
       <form id="f-conexion">
         <label>Dirección del script<input id="url" name="username" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="username" autocapitalize="off"></label>
         <label>Clave<input id="clave" name="password" type="password" autocomplete="current-password"></label>
         <button id="probar" type="submit" class="boton primario">Guardar y probar conexión</button>
       </form>
+      </details>
       <p id="conexion" class="suave"></p>
       <p class="suave">Cuando el navegador pregunte si quieres guardar la contraseña, acepta: en tu próximo computador, con tu cuenta iniciada, se completa sola.</p>
       <button id="olvidar" class="boton enlace">Olvidar la conexión en este equipo</button>
@@ -168,6 +175,7 @@
   <button data-v="historial"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Historial</button>
   <button data-v="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Ajustes</button>
 </nav>
+<script src="config.js"></script>
 <script src="md5.js"></script>
 <script src="minuta.js"></script>
 <script src="app.js"></script>
