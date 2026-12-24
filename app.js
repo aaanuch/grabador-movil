@@ -319,7 +319,7 @@ function remotos() {
 const enlaceDrive = u => (/^https:\/\/(drive|docs)\.google\.com\//.test(u || '') ? u : '');
 
 const info = s => ({ inicio: s.inicio || '', duracion_s: s.duracion_s || 0, proyecto: s.proyecto || '', temas: s.temas || [],
-  participantes: s.participantes || '', transcripcion: s.transcripcion || '', nube: !!s.nube });
+  participantes: s.participantes || '', transcripcion: s.transcripcion || '', nube: !!s.nube, minutas: s.minutas || [] });
 
 /* ---------- minuta en PDF ---------- */
 let minuta = null;
@@ -331,13 +331,14 @@ function datosMinuta(f) {
   return Object.assign({}, i, { nombre: titulo(f), inicio: i.inicio || local, duracion_s: i.duracion_s || f.duracion_s || 0, apuntes: f.apuntes || '' });
 }
 
-async function abrirMinuta(tipo) {
+async function abrirMinuta(tipo, tema) {
   minuta = datosMinuta(await fichaAbierta());
   const s = $('m-tipo');
   s.textContent = '';
-  if (minuta.apuntes) s.append(new Option('PDF reunión completa', 'completa'), new Option('PDF ejecutivo', 'breve'));
-  if (minuta.transcripcion) s.append(new Option('Minuta bruta (sin Claude)', 'transcripcion'));
-  if (minuta.apuntes) s.value = tipo;
+  if (tema) { Object.assign(minuta, { nombre: tema.titulo, tema }); s.append(new Option('Minuta temática', 'tema')); }
+  else if (minuta.apuntes) s.append(new Option('PDF reunión completa', 'completa'), new Option('PDF ejecutivo', 'breve'));
+  if (!tema && minuta.transcripcion) s.append(new Option('Minuta bruta (sin Claude)', 'transcripcion'));
+  if (!tema && minuta.apuntes) s.value = tipo;
   editando = false;
   seccionesMinuta();
   ver('minuta');
@@ -346,6 +347,7 @@ async function abrirMinuta(tipo) {
 function seccionesMinuta() {
   const caja = $('m-secciones');
   caja.textContent = '';
+  if (minuta.tema) { lineas = lineasDe(minuta.tema.texto); pintarMinuta(); return; }
   for (const titulo of Minuta.disponibles(minuta, $('m-tipo').value)) {
     const l = document.createElement('label'), c = document.createElement('input');
     l.className = 'interruptor'; c.type = 'checkbox'; c.value = titulo; c.checked = true; c.onchange = componerMinuta;
@@ -499,8 +501,8 @@ async function consultarEstados() {
 }
 
 /* ---------- historial y detalle ---------- */
-const PROCESO = { transcribir: 'Transcribiendo', analizar: 'Analizando', notion: 'Guardando en Notion' };
-const FALLO = { transcribir: 'la transcripción', analizar: 'el análisis', notion: 'el guardado en Notion' };
+const PROCESO = { transcribir: 'Transcribiendo', analizar: 'Analizando', notion: 'Guardando en Notion', temas: 'Identificando temas', minutas: 'Redactando minutas' };
+const FALLO = { transcribir: 'la transcripción', analizar: 'el análisis', notion: 'el guardado en Notion', temas: 'la propuesta de temas', minutas: 'las minutas por temática' };
 const enMarcha = f => (f.proceso && Date.now() / 1000 - (f.desde || 0) < 21600 ? PROCESO[f.proceso] : '');
 
 function estado(f) {
@@ -625,6 +627,20 @@ async function pintarDetalle() {
   $('d-audio').hidden = !!f.remoto;
   $('compartir').hidden = $('borrar').hidden = !!f.remoto;
   $('d-minuta').hidden = !(f.apuntes || (f.info && f.info.transcripcion));
+  const temas = (f.info && f.info.minutas) || [];
+  $('d-temas').hidden = !temas.length;
+  $('d-temas-lista').textContent = '';
+  temas.forEach(m => {
+    const b = document.createElement('button');
+    b.className = 'boton'; b.textContent = m.titulo + ' · PDF y compartir';
+    b.onclick = () => abrirMinuta('tema', m);
+    $('d-temas-lista').append(b);
+    if (/^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(m.enlace || '')) {
+      const a = document.createElement('a');
+      a.className = 'boton enlace'; a.href = m.enlace; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Abrir en Notion';
+      $('d-temas-lista').append(a);
+    }
+  });
   $('d-drive').hidden = !f.drive;
   if (f.drive) $('d-drive').href = f.drive;
   $('d-nombre').textContent = titulo(f);

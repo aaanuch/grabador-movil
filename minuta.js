@@ -5,7 +5,7 @@ const Minuta = (() => {
   const PENDIENTES = 'Pendientes y alertas';
   const BREVE = ['Resumen ejecutivo', 'Temas discutidos', 'Cifras relevantes', 'Decisiones', 'Tareas', 'Compromisos',
     'Fechas importantes', 'Próximos pasos', PENDIENTES];
-  const TIPOS = { breve: 'Ejecutivo', completa: 'Reunión completa', transcripcion: 'Transcripción' };
+  const TIPOS = { breve: 'Ejecutivo', completa: 'Reunión completa', transcripcion: 'Transcripción', tema: 'Temática' };
   const TAREA = /^- (?:\[[ xX]?\] )?(.*?)(?: — responsable: (.*?))?(?: — plazo: (.*))?$/;
 
   function secciones(md) {
@@ -84,7 +84,7 @@ const Minuta = (() => {
   }
   const limpio = t => t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/(^|[^\w])\*(.+?)\*(?!\w)/g, '$1$2');
 
-  const ETIQUETAS = { completa: 'APUNTES DE LA REUNIÓN', breve: 'MINUTA EJECUTIVA', transcripcion: 'TRANSCRIPCIÓN' };
+  const ETIQUETAS = { completa: 'APUNTES DE LA REUNIÓN', breve: 'MINUTA EJECUTIVA', transcripcion: 'TRANSCRIPCIÓN', tema: 'MINUTA TEMÁTICA' };
   function pdf(texto, tipo, titulo) {
     const ANCHO = 595, ALTO = 842, X = 57, W = ANCHO - 2 * X, BASE = 62;
     const lienzo = document.createElement('canvas').getContext('2d');
