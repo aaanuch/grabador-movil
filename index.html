@@ -120,10 +120,14 @@
     <h1>Ajustes</h1>
     <div class="tarjeta">
       <h2>Conexión con Drive</h2>
-      <label>Dirección del script<input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off"></label>
-      <label>Clave<input id="clave" type="password" autocomplete="off"></label>
-      <button id="probar" class="boton primario">Guardar y probar conexión</button>
+      <form id="f-conexion">
+        <label>Dirección del script<input id="url" name="username" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="username" autocapitalize="off"></label>
+        <label>Clave<input id="clave" name="password" type="password" autocomplete="current-password"></label>
+        <button id="probar" type="submit" class="boton primario">Guardar y probar conexión</button>
+      </form>
       <p id="conexion" class="suave"></p>
+      <p class="suave">Cuando el navegador pregunte si quieres guardar la contraseña, acepta: en tu próximo computador, con tu cuenta iniciada, se completa sola.</p>
+      <button id="olvidar" class="boton enlace">Olvidar la conexión en este equipo</button>
     </div>
     <div class="tarjeta">
       <h2>Grabación y subida</h2>

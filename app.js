@@ -810,9 +810,49 @@ async function probar() {
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) { $('conexion').textContent = 'La dirección debe empezar con https://script.google.com/macros/s/ y terminar en /exec.'; return; }
   localStorage.setItem('url', url); localStorage.setItem('clave', $('clave').value.trim());
   $('conexion').textContent = 'Probando…';
-  try { await pedir('estados', {}); $('conexion').textContent = 'Conectado ✓'; $('sin-conexion').hidden = true; reintentar(); }
+  try {
+    await pedir('estados', {}); $('conexion').textContent = 'Conectado ✓'; $('sin-conexion').hidden = true; reintentar();
+    await recordarConexion();
+    await abrirEnlazada();
+  }
   catch (e) { $('conexion').textContent = 'No conecta: ' + e.message; }
   diagnostico();
+}
+
+/* La conexión se puede guardar en el administrador de contraseñas del navegador (cifrado, ligado a tu cuenta).
+   Nunca viaja en la dirección de la página ni está en el código. */
+async function recordarConexion() {
+  if (!window.PasswordCredential) return;
+  try { await navigator.credentials.store(new PasswordCredential({ id: ajustes.url, password: ajustes.clave, name: 'Grabador de reuniones' })); } catch (e) { /* el usuario puede no querer guardarla */ }
+}
+
+async function recuperarConexion() {
+  if ((ajustes.url && ajustes.clave) || !window.PasswordCredential) return;
+  try {
+    const c = await navigator.credentials.get({ password: true, mediation: 'optional' });
+    if (!c || !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(c.id)) return;
+    localStorage.setItem('url', c.id); localStorage.setItem('clave', c.password);
+    $('url').value = c.id; $('clave').value = c.password; $('sin-conexion').hidden = true;
+  } catch (e) { /* sin credencial guardada */ }
+}
+
+async function olvidarConexion() {
+  if (!confirm('¿Quitar la conexión y el historial descargado de este navegador? Tus reuniones siguen en Drive.')) return;
+  ['url', 'clave', 'remotos', 'proyectosNotion', 'areasNotion'].forEach(k => localStorage.removeItem(k));
+  if (navigator.credentials && navigator.credentials.preventSilentAccess) await navigator.credentials.preventSilentAccess().catch(() => {});
+  location.replace(location.pathname);
+}
+
+/* «#reunion=<identificador>»: lo usa la app de Windows para abrir la misma reunión aquí. */
+async function abrirEnlazada() {
+  const m = /^#reunion=([0-9a-f]{64}|win:[\w.%-]+)$/.exec(location.hash);
+  if (!m || !ajustes.url || !ajustes.clave) return;
+  const clave = decodeURIComponent(m[1]);
+  try { await consultarEstados(); } catch (e) { /* sin conexión: se busca en lo ya descargado */ }
+  const f = (await fichas()).find(x => x.sha256 === clave) || remotos().find(x => x.comun === clave);
+  history.replaceState(null, '', location.pathname);
+  if (f) await abrir(f.id);
+  else { ver('historial'); mostrar('msg-historial', 'Esa reunión todavía no aparece aquí. Abre la app de Windows y toca «Actualizar» en unos minutos.'); }
 }
 
 async function actualizar() {
@@ -988,7 +1028,9 @@ async function arrancar() {
   $('calidad').value = ajustes.calidad; $('auto').checked = ajustes.auto;
   $('calidad').onchange = e => localStorage.setItem('calidad', e.target.value);
   $('auto').onchange = e => { localStorage.setItem('auto', e.target.checked ? 'si' : 'no'); reintentar(); };
-  $('probar').onclick = probar;
+  $('f-conexion').onsubmit = e => { e.preventDefault(); probar(); };
+  $('olvidar').onclick = olvidarConexion;
+  addEventListener('hashchange', abrirEnlazada);
   addEventListener('online', reintentar);
   addEventListener('beforeunload', e => { if (g) e.preventDefault(); });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -997,5 +1039,7 @@ async function arrancar() {
   reintentar();
   $('sin-conexion').hidden = !!(ajustes.url && ajustes.clave);
   trasFinalizar();
+  await recuperarConexion();
+  await abrirEnlazada();
 }
 arrancar().catch(e => mostrar('aviso', 'La app no pudo iniciar: ' + e.message));
