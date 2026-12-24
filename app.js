@@ -813,6 +813,7 @@ async function probar() {
   try {
     await pedir('estados', {}); $('conexion').textContent = 'Conectado ✓'; $('sin-conexion').hidden = true; reintentar();
     await recordarConexion();
+    if (!esIOS) ver('historial');
     await abrirEnlazada();
   }
   catch (e) { $('conexion').textContent = 'No conecta: ' + e.message; }
@@ -1040,6 +1041,16 @@ async function arrancar() {
   $('sin-conexion').hidden = !!(ajustes.url && ajustes.clave);
   trasFinalizar();
   await recuperarConexion();
+  if (!esIOS) pantallaDelComputador();
   await abrirEnlazada();
+}
+
+/* En un computador no se graba: se entra al Historial. Sin conexión, se pide una vez y la reunión elegida queda esperando. */
+function pantallaDelComputador() {
+  if (ajustes.url && ajustes.clave) { ver('historial'); return; }
+  ver('ajustes');
+  $('conexion').textContent = location.hash.startsWith('#reunion=')
+    ? 'Falta conectar este navegador (una sola vez). Al conectar se abrirá la reunión que elegiste.'
+    : 'Falta conectar este navegador (una sola vez).';
 }
 arrancar().catch(e => mostrar('aviso', 'La app no pudo iniciar: ' + e.message));
