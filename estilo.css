@@ -92,4 +92,4 @@ ol { padding-left: 22px; line-height: 1.7; }
 
 .previa { max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .9rem; border: 1px solid #cfd5df; border-radius: 8px; padding: 10px; }
 .tema { border-top: 1px solid #dfe3ea; padding: 8px 0; }
-.tema input[type=text], .tema select { width: 100%; box-sizing: border-box; margin: 4px 0; }
+.tema input[type=text], .tema select, .tema textarea, #d-editor-texto { width: 100%; box-sizing: border-box; margin: 4px 0; }

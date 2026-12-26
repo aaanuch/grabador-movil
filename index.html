@@ -72,6 +72,7 @@
     <p><button id="d-pdf-bruta" class="boton" hidden>PDF minuta bruta (sin Claude)</button></p>
     <div id="d-temas" class="tarjeta" hidden><p>Minutas por temática</p><div id="d-temas-lista" class="fila"></div>
       <div id="d-temas-elegir" hidden></div>
+      <button id="d-temas-agregar" class="boton" hidden>Agregar tema</button>
       <button id="d-temas-generar" class="boton primario" hidden>Generar las marcadas</button>
       <button id="d-temas-pedir" class="boton" hidden>Generar minutas por temática</button>
       <p id="d-temas-msg" class="gris" hidden></p></div>
@@ -102,6 +103,9 @@
       <p id="d-notion-msg" class="suave" role="status" hidden></p>
     </div>
     <p><a id="d-enlace" class="boton" target="_blank" rel="noopener noreferrer" hidden>Abrir en Notion</a></p>
+    <div class="fila"><button id="d-editar" class="boton" hidden>Editar apuntes</button><button id="d-renotion" class="boton" hidden>Actualizar en Notion</button></div>
+    <div id="d-editor" class="tarjeta" hidden><textarea id="d-editor-texto" rows="20" aria-label="Apuntes"></textarea><div class="fila"><button id="d-editor-guardar" class="boton primario">Guardar apuntes</button><button id="d-editor-cancelar" class="boton">Cancelar</button></div></div>
+    <p id="d-edicion-msg" class="suave" role="status" hidden></p>
     <div id="d-apuntes" class="tarjeta documento" hidden><div id="d-texto"></div></div>
     <details id="d-trans" hidden><summary>Ver transcripción</summary><div id="d-trans-texto" class="tarjeta transcripcion"></div></details>
     <p><button id="d-prueba" class="boton enlace"></button></p>

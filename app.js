@@ -320,7 +320,7 @@ const enlaceDrive = u => (/^https:\/\/(drive|docs)\.google\.com\//.test(u || '')
 
 const info = s => ({ inicio: s.inicio || '', duracion_s: s.duracion_s || 0, proyecto: s.proyecto || '', temas: s.temas || [],
   participantes: s.participantes || '', transcripcion: s.transcripcion || '', nube: !!s.nube, minutas: s.minutas || [],
-  temasMinutas: s.temas_minutas || [], temasEn: s.temas_minutas_modificado || '', minutasProceso: s.minutas_proceso || null });
+  apuntesMs: s.apuntes_ms || 0, temasMinutas: s.temas_minutas || [], temasEn: s.temas_minutas_modificado || '', minutasProceso: s.minutas_proceso || null });
 
 /* ---------- minuta en PDF ---------- */
 let minuta = null;
@@ -481,6 +481,7 @@ async function consultarEstados() {
   const r = await pedir('estados', {});
   const mapa = r.reuniones || {};
   localStorage.setItem('minutasNube', r.minutas_nube ? 'si' : '');   // el botón aparece cuando el script nuevo está instalado
+  localStorage.setItem('edicionNube', r.edicion_nube ? 'si' : '');
   const locales = await fichas();
   llegados = r.archivos || [];
   const porArchivo = {};
@@ -646,6 +647,7 @@ async function pintarDetalle() {
   $('compartir').hidden = $('borrar').hidden = !!f.remoto;
   $('d-minuta').hidden = !(f.apuntes || (f.info && f.info.transcripcion));
   pintarTematicas(f);
+  pintarEdicion(f);
   $('d-drive').hidden = !f.drive;
   if (f.drive) $('d-drive').href = f.drive;
   $('d-nombre').textContent = titulo(f);
@@ -683,35 +685,128 @@ async function pintarDetalle() {
 
 /* ---------- minutas por temática: se piden aquí y se redactan en la nube ---------- */
 const nubeHaceMinutas = () => localStorage.getItem('minutasNube') === 'si';
-let temasPintados = '';
+let temasPintados = '', editorDe = '';
 
 function pintarTematicas(f) {
   const i = f.info || info({}), lista = (i.minutas || []).filter(m => !m.descartada), p = i.minutasProceso || {};
   const enCurso = p.estado === 'en_cola' || p.estado === 'procesando';
   const puede = nubeHaceMinutas() && !!(f.comun || f.sha256) && !!(f.apuntes || i.transcripcion);
   $('d-temas').hidden = !(lista.length || puede);
-  $('d-temas-lista').textContent = '';
-  lista.forEach(m => {
-    const b = document.createElement('button');
-    b.className = 'boton'; b.textContent = m.titulo + ' · PDF y compartir';
-    b.onclick = () => abrirMinuta('tema', m);
-    $('d-temas-lista').append(b);
-    const url = m.notion_url || m.enlace || '';
-    if (/^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//.test(url)) {
-      const a = document.createElement('a');
-      a.className = 'boton enlace'; a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Abrir en Notion';
-      $('d-temas-lista').append(a);
-    }
-  });
+  const escribiendo = $('d-temas-lista').querySelector('textarea') && $('d-temas-lista').dataset.de === f.id;   // no borra lo que estás escribiendo
+  if (!escribiendo) { $('d-temas-lista').textContent = ''; lista.forEach(m => $('d-temas-lista').append(tarjetaMinuta(f, m))); }
+  $('d-temas-lista').dataset.de = f.id;
   const temas = puede ? i.temasMinutas || [] : [];
+  const hay = temas.length || (temasPintados === f.id + i.temasEn && $('d-temas-elegir').children.length);   // incluye los agregados a mano
   $('d-temas-pedir').hidden = !puede || enCurso;
   $('d-temas-pedir').textContent = temas.length ? 'Volver a proponer temas' : 'Generar minutas por temática';
-  $('d-temas-generar').hidden = !temas.length || enCurso;
-  $('d-temas-elegir').hidden = !temas.length || enCurso;
+  $('d-temas-generar').hidden = !puede || !hay || enCurso;
+  $('d-temas-elegir').hidden = !hay || enCurso;
+  $('d-temas-agregar').hidden = !puede || enCurso;
   const firma = f.id + i.temasEn;
   if (firma !== temasPintados) { temasPintados = firma; pintarTemas(temas); mostrar('d-temas-msg', ''); }   // no pisa lo que estás marcando
   if (enCurso) mostrar('d-temas-msg', (p.fase === 'temas' ? 'Buscando temas' : 'Redactando minutas') + ' en la nube. Puede tardar unos minutos; puedes cerrar la app.');
   else if (p.estado === 'error') mostrar('d-temas-msg', p.mensaje || 'No se pudo en la nube. Puedes generarlas desde el computador.');
+}
+
+function boton(texto, alTocar, clase) {
+  const b = document.createElement('button');
+  b.className = clase || 'boton'; b.textContent = texto; b.onclick = alTocar;
+  return b;
+}
+
+const URL_NOTION = /^https:\/\/([\w-]+\.)*notion\.(so|com|site)\//;
+const puedeEditar = () => localStorage.getItem('edicionNube') === 'si';
+const claveDe = f => f.comun || f.sha256;
+
+function tarjetaMinuta(f, m) {
+  const caja = document.createElement('div'), nombre = document.createElement('p'), fila = document.createElement('div');
+  caja.className = 'tema'; fila.className = 'fila'; nombre.textContent = m.titulo;
+  fila.append(boton('PDF y compartir', () => abrirMinuta('tema', m), 'boton primario'));
+  if (puedeEditar()) {
+    const enNotion = !!m.notion_url, alDia = enNotion && (m.notion_en || '') >= (m.modificado || '');
+    fila.append(boton('Editar', () => editarMinuta(caja, f, m)));
+    if (!alDia) fila.append(boton(enNotion ? 'Actualizar en Notion' : 'Guardar en Notion', () => minutaANotion(f, m)));
+    fila.append(boton('Descartar', () => {
+      if (confirm(`¿Descartar la minuta «${m.titulo}»? Deja de mostrarse; en Notion no se borra nada.`)) guardarMinuta(f, Object.assign({}, m, { descartada: true }));
+    }, 'boton enlace'));
+  }
+  if (URL_NOTION.test(m.notion_url || m.enlace || '')) {
+    const a = document.createElement('a');
+    a.className = 'boton enlace'; a.href = m.notion_url || m.enlace; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Abrir en Notion';
+    fila.append(a);
+  }
+  caja.append(nombre, fila);
+  return caja;
+}
+
+function editarMinuta(caja, f, m) {
+  const titulo = document.createElement('input'), texto = document.createElement('textarea');
+  titulo.type = 'text'; titulo.value = m.titulo; texto.value = m.texto; texto.rows = 16;
+  caja.textContent = '';
+  caja.dataset.editando = '1';
+  caja.append(titulo, texto, boton('Guardar cambios', () => guardarMinuta(f, Object.assign({}, m, { titulo: titulo.value.trim() || m.titulo, texto: texto.value })), 'boton primario'),
+    boton('Cancelar', () => { $('d-temas-lista').textContent = ''; pintarDetalle(); }));
+}
+
+async function conAviso(mensaje, accion, datos) {
+  mostrar('d-temas-msg', mensaje);
+  try {
+    await pedir(accion, datos);
+    await consultarEstados();
+    await pintarDetalle();
+    mostrar('d-temas-msg', 'Listo.');
+  } catch (e) { mostrar('d-temas-msg', 'No se pudo: ' + e.message); }
+}
+
+const guardarMinuta = (f, m) => ($('d-temas-lista').dataset.de = '', conAviso('Guardando…', 'minuta_editar',
+  { id: claveDe(f), minuta: { id: m.id, titulo: m.titulo, proyecto: m.proyecto || '', area: m.area || '', texto: m.texto, descartada: !!m.descartada } }));
+
+function minutaANotion(f, m) {
+  if (!confirm(`¿${m.notion_url ? 'Actualizar' : 'Guardar'} «${m.titulo}» en Notion › Historial de reuniones?\n\nProyecto: ${m.proyecto || 'sin proyecto'}` +
+    (m.notion_url ? '\nSe reemplaza el contenido de esa misma página.' : ''))) return;
+  conAviso('Guardando en Notion…', 'minuta_notion', { id: claveDe(f), minuta_id: m.id });
+}
+
+/* Corregir los apuntes aquí: llegan a Windows y, si ya están en Notion, se actualiza la misma página. */
+function pintarEdicion(f) {
+  const puede = puedeEditar() && !!claveDe(f) && !!f.apuntes;
+  $('d-editar').hidden = !puede;
+  $('d-renotion').hidden = !(puede && f.enlace);
+  if (editorDe === f.id) { $('d-editar').hidden = true; return; }     // editor abierto: no se toca
+  $('d-editor').hidden = true;
+}
+
+function abrirEditor() {
+  fichaAbierta().then(f => { $('d-editor-texto').value = f.apuntes || ''; $('d-editor').hidden = false; $('d-editar').hidden = true; editorDe = abierta; });
+}
+
+async function guardarApuntes() {
+  const f = await fichaAbierta(), texto = $('d-editor-texto').value;
+  if (!texto.trim()) return;
+  $('d-editor-guardar').disabled = true;
+  mostrar('d-edicion-msg', 'Guardando…');
+  try {
+    await pedir('apuntes_editar', { id: claveDe(f), apuntes: texto });
+    editorDe = '';
+    await consultarEstados(); await pintarDetalle();
+    mostrar('d-edicion-msg', 'Apuntes guardados.' + (f.enlace ? ' Toca «Actualizar en Notion» para llevarlos a la página.' : ''));
+  } catch (e) { mostrar('d-edicion-msg', 'No se guardó: ' + e.message); }
+  $('d-editor-guardar').disabled = false;
+}
+
+async function actualizarNotion() {
+  const f = await fichaAbierta();
+  if (!confirm(`¿Actualizar en Notion la página de «${titulo(f)}»? Se reemplaza su contenido por estos apuntes; lo escrito solo en Notion se pierde.`)) return;
+  $('d-renotion').disabled = true;
+  mostrar('d-edicion-msg', 'Actualizando Notion…');
+  try { await pedir('notion', { id: claveDe(f), actualizar: true, nombre: titulo(f) }); mostrar('d-edicion-msg', 'Notion actualizado.'); }
+  catch (e) { mostrar('d-edicion-msg', 'No se actualizó: ' + e.message); }
+  $('d-renotion').disabled = false;
+}
+
+function agregarTema() {
+  const previos = [...$('d-temas-elegir').children].map(x => x.leer());
+  pintarTemas([...previos, { titulo: 'Tema nuevo', de_que_trata: '', proyecto: '', area: '', informal: false, incluir: true }]);
 }
 
 function pintarTemas(temas) {
@@ -719,7 +814,7 @@ function pintarTemas(temas) {
   caja.textContent = '';
   temas.forEach(t => {
     const bloque = document.createElement('div'), marca = document.createElement('label'), c = document.createElement('input'),
-      titulo = document.createElement('input'), s = document.createElement('select'), nota = document.createElement('p');
+      titulo = document.createElement('input'), s = document.createElement('select'), nota = document.createElement('input');
     bloque.className = 'tema';
     c.type = 'checkbox'; c.checked = t.incluir !== false; marca.className = 'interruptor';
     marca.append(c, ' Incluir' + (t.informal ? ' (conversación informal)' : ''));
@@ -728,11 +823,15 @@ function pintarTemas(temas) {
     const opciones = [...new Set([...proyectos, ...areas, actual].filter(Boolean))].sort();
     s.append(new Option('Sin proyecto', ''), ...opciones.map(x => new Option(x, x)));
     s.value = actual;
-    nota.textContent = t.de_que_trata || '';
-    bloque.append(marca, titulo, nota, s);
+    nota.type = 'text'; nota.value = t.de_que_trata || ''; nota.placeholder = 'De qué trata (guía para redactar)';
+    bloque.append(marca, titulo, nota, s, boton('Dividir', () => {
+      const todos = [...caja.children].map(x => x.leer()), i = [...caja.children].indexOf(bloque), u = todos[i];
+      todos.splice(i, 1, Object.assign({}, u, { titulo: u.titulo + ' (1)' }), Object.assign({}, u, { titulo: u.titulo + ' (2)' }));
+      pintarTemas(todos);
+    }, 'boton enlace'));
     bloque.leer = () => {
       const partes = s.value.split(' · ');
-      return { titulo: titulo.value.trim() || t.titulo, de_que_trata: t.de_que_trata || '', proyecto: partes[0], area: partes.length > 1 ? s.value : '',
+      return { titulo: titulo.value.trim() || t.titulo, de_que_trata: nota.value.trim(), proyecto: partes[0], area: partes.length > 1 ? s.value : '',
         informal: !!t.informal, incluir: c.checked };
     };
     caja.append(bloque);
@@ -1188,6 +1287,11 @@ async function arrancar() {
   $('m-descargar').onclick = () => bajar(archivoPdf());
   $('d-temas-pedir').onclick = () => pedirMinutas('temas');
   $('d-temas-generar').onclick = () => pedirMinutas('generar');
+  $('d-temas-agregar').onclick = () => { agregarTema(); $('d-temas-elegir').hidden = $('d-temas-generar').hidden = false; };
+  $('d-editar').onclick = abrirEditor;
+  $('d-editor-guardar').onclick = guardarApuntes;
+  $('d-editor-cancelar').onclick = () => { editorDe = ''; pintarDetalle(); };
+  $('d-renotion').onclick = actualizarNotion;
   const a = $('audio');
   $('play').onclick = () => (a.paused ? a.play().catch(() => mostrar('d-msg', 'No se pudo reproducir este audio.')) : a.pause());
   a.onplay = () => { $('play').textContent = 'Pausar'; };
