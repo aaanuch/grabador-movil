@@ -763,7 +763,7 @@ const guardarMinuta = (f, m) => ($('d-temas-lista').dataset.de = '', conAviso('G
 
 function minutaANotion(f, m) {
   if (!confirm(`¿${m.notion_url ? 'Actualizar' : 'Guardar'} «${m.titulo}» en Notion › Historial de reuniones?\n\nProyecto: ${m.proyecto || 'sin proyecto'}` +
-    (m.notion_url ? '\nSe reemplaza el contenido de esa misma página.' : ''))) return;
+    (m.notion_url ? '\nSe actualiza esa misma página. Lo que escribiste a mano en Notion se conserva.' : ''))) return;
   conAviso('Guardando en Notion…', 'minuta_notion', { id: claveDe(f), minuta_id: m.id });
 }
 
@@ -796,7 +796,7 @@ async function guardarApuntes() {
 
 async function actualizarNotion() {
   const f = await fichaAbierta();
-  if (!confirm(`¿Actualizar en Notion la página de «${titulo(f)}»? Se reemplaza su contenido por estos apuntes; lo escrito solo en Notion se pierde.`)) return;
+  if (!confirm(`¿Actualizar en Notion la página de «${titulo(f)}»? Se llevan estos apuntes a esa misma página. Lo que escribiste a mano en Notion se conserva.`)) return;
   $('d-renotion').disabled = true;
   mostrar('d-edicion-msg', 'Actualizando Notion…');
   try { await pedir('notion', { id: claveDe(f), actualizar: true, nombre: titulo(f) }); mostrar('d-edicion-msg', 'Notion actualizado.'); }
