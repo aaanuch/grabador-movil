@@ -20,6 +20,79 @@ const Minuta = (() => {
     return res;
   }
 
+  // Ejecutivo: una página (lo esencial, hasta página y media). Igual que en minuta.py.
+  const PAGINA = 40, PAGINA_Y_MEDIA = 60;
+  const ESENCIAL = [['Tareas', 2], ['Decisiones', 2], ['Próximos pasos', 1], [PENDIENTES, 1], ['Cifras relevantes', 1]];
+  const RESTO = [['Fechas importantes', 1], ['Compromisos', 1], ['Temas discutidos', 1]];
+  const UNIDAD = { Decisiones: 'decisiones', Tareas: 'tareas', 'Próximos pasos': 'próximos pasos', [PENDIENTES]: 'pendientes',
+    'Cifras relevantes': 'cifras', 'Fechas importantes': 'fechas', Compromisos: 'compromisos', 'Temas discutidos': 'temas' };
+
+  function costo(titulo, linea) {
+    if (titulo === 'Tareas') { const m = linea.trim().match(TAREA); return Math.ceil((m ? m[1] : linea).length / 52) + 0.5; }
+    return Math.ceil(linea.length / 90) || 1;
+  }
+  const palabras = linea => new Set((linea.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [])
+    .filter(p => (p.length > 3 || /\d/.test(p)) && p !== 'responsable' && p !== 'plazo'));
+  const repetida = (a, b) => {
+    const comun = [...a].filter(p => b.has(p)).length;
+    return Math.min(a.size, b.size) >= 3 && comun >= 0.85 * (a.size + b.size - comun);
+  };
+
+  function breveLinea(titulo, linea) {
+    if (titulo === 'Decisiones') return linea.split(' — ')[0];
+    if (titulo === 'Cifras relevantes') { const m = linea.match(/^(.*\*\*[^*]+\*\*)/); return m ? m[1] : linea; }
+    return linea;
+  }
+
+  function resumen(lineas, tope = 700) {
+    const res = [];
+    let largo = 0;
+    for (const linea of lineas) {
+      const frases = [];
+      for (const f of linea.replace(/([.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿¡0-9])/g, '$1\n').split('\n')) {
+        if ((res.length || frases.length) && largo + f.length > tope) break;
+        frases.push(f); largo += f.length;
+      }
+      if (!frases.length) break;
+      res.push(frases.join(' '));
+    }
+    return res;
+  }
+
+  function sintetizar(bloques) {
+    const total = b => [...b].reduce((s, [t, ls]) => s + 2.5 + ls.reduce((a, x) => a + costo(t, x), 0), 0);
+    if (total(bloques) <= PAGINA) return [bloques, ''];
+    const res = new Map();
+    if (bloques.has('Resumen ejecutivo')) res.set('Resumen ejecutivo', resumen(bloques.get('Resumen ejecutivo')));
+    const vistos = [], cola = {}, elegidas = {}, fuera = {};
+    for (const [titulo] of [...ESENCIAL, ...RESTO]) {
+      (bloques.get(titulo) || []).forEach((original, n) => {
+        const linea = breveLinea(titulo, original), p = palabras(linea);
+        if (!vistos.some(v => repetida(p, v))) { vistos.push(p); (cola[titulo] = cola[titulo] || []).push([n, linea]); }
+      });
+    }
+    let usado = total(res);
+    for (const [grupo, tope] of [[ESENCIAL, PAGINA_Y_MEDIA], [RESTO, PAGINA]]) {
+      while (grupo.some(([t]) => cola[t] && cola[t].length)) {
+        for (const [titulo, turnos] of grupo) {
+          for (let i = 0; i < turnos && cola[titulo] && cola[titulo].length; i++) {
+            const [n, linea] = cola[titulo].shift();
+            const c = costo(titulo, linea) + (titulo in elegidas ? 0 : 2.5);
+            if (usado + c <= tope) { usado += c; (elegidas[titulo] = elegidas[titulo] || []).push([n, linea]); }
+            else fuera[titulo] = (fuera[titulo] || 0) + 1;
+          }
+        }
+      }
+    }
+    const final = new Map();
+    for (const t of bloques.keys()) {
+      if (t in elegidas) final.set(t, elegidas[t].sort((a, b) => a[0] - b[0]).map(x => x[1]));
+      else if (res.has(t)) final.set(t, res.get(t));
+    }
+    const aviso = [...ESENCIAL, ...RESTO].filter(([t]) => t in fuera).map(([t]) => `${fuera[t]} ${UNIDAD[t]}`).join(', ');
+    return [final, aviso ? `Quedan en la minuta completa: ${aviso}.` : ''];
+  }
+
   function disponibles(d, tipo) {
     if (tipo === 'transcripcion') return [];
     const s = secciones(d.apuntes);
@@ -59,12 +132,16 @@ const Minuta = (() => {
     L.push(...d.apuntes.split(/\r?\n/).filter(x => x.startsWith('> ')));
     if (tipo === 'transcripcion') return L.concat('', '## Transcripción', d.transcripcion.trim() || '(Sin transcripción)').join('\n') + '\n';
     const s = secciones(d.apuntes);
+    let bloques = new Map(), aviso = '';
     for (const titulo of incluir || disponibles(d, tipo)) {
       let lineas = titulo === PENDIENTES ? [...(s['Preguntas pendientes'] || []), ...(s['Riesgos'] || [])]
         : titulo === 'Temas discutidos' && !(titulo in s) ? d.temas.map(t => '- ' + t) : s[titulo] || [];
       lineas = lineas.filter(x => x.trim());
-      if (lineas.length) L.push('', '## ' + titulo.replace(/\u200b+$/, ''), ...(titulo === 'Tareas' ? tabla(lineas) : lineas));
+      if (lineas.length) bloques.set(titulo, lineas);
     }
+    if (tipo === 'breve') [bloques, aviso] = sintetizar(bloques);
+    for (const [titulo, lineas] of bloques) L.push('', '## ' + titulo.replace(/\u200b+$/, ''), ...(titulo === 'Tareas' ? tabla(lineas) : lineas));
+    if (aviso) L.push('', aviso);
     return L.join('\n') + '\n';
   }
 
